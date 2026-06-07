@@ -1,0 +1,66 @@
+{
+  "expo": {
+    "name": "FieldNexa",
+    "slug": "fieldnexa",
+    "version": "1.0.4",
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#2563eb"
+      },
+      "edgeToEdgeEnabled": true,
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "CAMERA",
+        "INTERNET",
+        "VIBRATE"
+      ],
+      "package": "com.anonymous.mobile",
+      "versionCode": 5
+    },
+    "notification": {
+      "icon": "./assets/adaptive-icon.png",
+      "color": "#2563eb"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Camera access is required to capture attendance verification photos.",
+          "photosPermission": "The app accesses your photos to let you share them with your friends."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationAlwaysPermission": "Allow FieldNexa to use your location."
+        }
+      ],
+      "expo-notifications",
+      "expo-font",
+      "@react-native-community/datetimepicker"
+    ]
+  }
+}

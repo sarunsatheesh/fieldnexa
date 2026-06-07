@@ -1,0 +1,190 @@
+import React, { useEffect, useState } from 'react';
+import { NavigationContainer } from '@react-navigation/native';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createStackNavigator } from '@react-navigation/stack';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { Platform, View, ActivityIndicator, StatusBar } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import Constants from 'expo-constants';
+import Icon from '@expo/vector-icons/MaterialIcons';
+import { notificationsApi } from './src/api';
+import { colors } from './src/theme';
+
+// Screens
+import LoginScreen from './src/screens/LoginScreen';
+import DashboardScreen from './src/screens/DashboardScreen';
+import JobsScreen from './src/screens/JobsScreen';
+import JobDetailScreen from './src/screens/JobDetailScreen';
+import AttendanceScreen from './src/screens/AttendanceScreen';
+import SettingsScreen from './src/screens/SettingsScreen';
+import NotificationsScreen from './src/screens/NotificationsScreen';
+
+const Tab = createBottomTabNavigator();
+const Stack = createStackNavigator();
+const navigationRef = React.createRef();
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
+
+function JobsStack() {
+  return (
+    <Stack.Navigator
+      screenOptions={{
+        headerStyle: { backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
+        headerTintColor: colors.text,
+        headerTitleStyle: { fontWeight: '700' },
+      }}
+    >
+      <Stack.Screen name="JobsList" component={JobsScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="JobDetail" component={JobDetailScreen} options={{ title: 'Job Details', headerBackTitle: 'Back' }} />
+    </Stack.Navigator>
+  );
+}
+
+function MainTabs() {
+  const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+  const bottomInset = Math.max(insets.bottom, 8);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    let mounted = true;
+    let intervalId;
+
+    async function requestNotificationAccess() {
+      if (Platform.OS === 'web' || !user) return;
+      if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync('jobs', {
+          name: 'Job notifications',
+          importance: Notifications.AndroidImportance.HIGH,
+        });
+      }
+
+      const existing = await Notifications.getPermissionsAsync();
+      if (existing.status !== 'granted') {
+        const requested = await Notifications.requestPermissionsAsync();
+        if (requested.status !== 'granted') return;
+      }
+
+      const projectId =
+        Constants.expoConfig?.extra?.eas?.projectId ||
+        Constants.easConfig?.projectId ||
+        Constants.manifest2?.extra?.eas?.projectId;
+      const tokenResult = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined);
+      await notificationsApi.registerPushToken({
+        token: tokenResult.data,
+        platform: Platform.OS,
+        device_id: Constants.sessionId || Constants.installationId || null,
+      });
+    }
+
+    async function pollNotifications() {
+      try {
+        const countRes = await notificationsApi.unreadCount();
+
+        if (!mounted) return;
+        const nextCount = Number(countRes.data?.count || 0);
+        setUnreadCount(nextCount);
+      } catch (error) {
+        console.warn('Notification poll failed', error);
+      }
+    }
+
+    requestNotificationAccess().catch((error) => console.warn('Notification permission failed', error));
+    pollNotifications();
+    intervalId = setInterval(pollNotifications, 30000);
+
+    return () => {
+      mounted = false;
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [user]);
+
+  useEffect(() => {
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      const jobId = response.notification.request.content.data?.job_id;
+      if (jobId && navigationRef.current?.isReady()) {
+        navigationRef.current.navigate('Jobs', {
+          screen: 'JobDetail',
+          params: { jobId },
+        });
+      }
+    });
+
+    return () => subscription.remove();
+  }, []);
+
+  return (
+    <Tab.Navigator
+      screenOptions={({ route }) => ({
+        headerShown: false,
+        tabBarHideOnKeyboard: true,
+        tabBarIcon: ({ color, size }) => {
+          let iconName;
+          if (route.name === 'Dashboard') iconName = 'dashboard';
+          else if (route.name === 'Jobs') iconName = 'work';
+          else if (route.name === 'Attendance') iconName = 'location-on';
+          else if (route.name === 'Notifications') iconName = 'notifications';
+          else if (route.name === 'Settings') iconName = 'settings';
+          return <Icon name={iconName} size={size} color={color} />;
+        },
+        tabBarActiveTintColor: colors.accent,
+        tabBarInactiveTintColor: colors.textMuted,
+        tabBarStyle: {
+          backgroundColor: colors.surface,
+          borderTopColor: colors.border,
+          height: 56 + bottomInset,
+          paddingBottom: bottomInset,
+          paddingTop: 8,
+        },
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '600' }
+      })}
+    >
+      <Tab.Screen name="Dashboard" component={DashboardScreen} />
+      <Tab.Screen name="Jobs" component={JobsStack} />
+      <Tab.Screen name="Attendance" component={AttendanceScreen} />
+      <Tab.Screen
+        name="Notifications"
+        component={NotificationsScreen}
+        options={{ tabBarBadge: unreadCount > 0 ? unreadCount : undefined }}
+      />
+      <Tab.Screen name="Settings" component={SettingsScreen} />
+    </Tab.Navigator>
+  );
+}
+
+function AppNavigator() {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.bg, justifyContent: 'center', alignItems: 'center' }}>
+        <ActivityIndicator size="large" color={colors.accent} />
+      </View>
+    );
+  }
+
+  return (
+    <NavigationContainer ref={navigationRef}>
+      <StatusBar barStyle="light-content" backgroundColor={colors.bg} />
+      {user ? <MainTabs /> : <LoginScreen />}
+    </NavigationContainer>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <AuthProvider>
+        <AppNavigator />
+      </AuthProvider>
+    </SafeAreaProvider>
+  );
+}

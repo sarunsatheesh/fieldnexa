@@ -1,0 +1,345 @@
+{
+  "companies": [
+    {
+      "company_id": "default_company",
+      "company_name": "FieldNexa Default Company",
+      "company_code": "default",
+      "logo": null,
+      "email": "admin@fieldnexa.com",
+      "phone": "+91 9000000001",
+      "address": "Kochi",
+      "gst_number": null,
+      "subscription_plan": "trial",
+      "max_technicians": 10,
+      "trial_start_date": "2026-06-01",
+      "trial_end_date": "2036-12-31",
+      "is_active": true,
+      "created_at": "2026-06-01T00:18:18.627274+05:30",
+      "last_login": "2026-06-01T00:18:21.154285+05:30",
+      "last_activity": "2026-06-01T00:18:21.176608+05:30"
+    }
+  ],
+  "users": [
+    {
+      "user_id": "USR-SUPERADMIN01",
+      "username": "superadmin",
+      "password_hash": "$2b$12$gKGiPixHaHWo/e9exZlbBuShfY.oG5CD/EKtejXJp3bnLj0gfKZaq",
+      "role": "super_admin",
+      "status": "active",
+      "full_name": "Super Admin",
+      "phone": "+91 9000000000",
+      "staff_id": null,
+      "company_id": null,
+      "created_at": "2026-06-01T00:18:18.627274+05:30"
+    },
+    {
+      "user_id": "USR-SAHIL01",
+      "username": "sahil",
+      "password_hash": "$2b$12$sPtOcFqDB1qbN10GVa/Fj.affh6S.fSm5XHBo4Apd0ekTVScnOWQm",
+      "role": "admin",
+      "status": "active",
+      "full_name": "Sahil Satheesh",
+      "phone": "+91 9000000001",
+      "staff_id": null,
+      "company_id": "default_company",
+      "created_at": "2026-06-01T00:18:18.627274+05:30"
+    },
+    {
+      "user_id": "USR-SARUN01",
+      "username": "sarun",
+      "password_hash": "$2b$12$vsJsTIdfTSdbix6X75b6UOeFyjKUFx/wF553gjP4V6MjLNsH/BNCW",
+      "role": "technician",
+      "status": "active",
+      "full_name": "Sarun",
+      "phone": "+91 9000000002",
+      "staff_id": "STF-SARUN01",
+      "company_id": "default_company",
+      "created_at": "2026-06-01T00:18:18.627274+05:30"
+    },
+    {
+      "user_id": "USR-CHIKKU1",
+      "username": "chikku",
+      "password_hash": "$2b$12$SN9lr8Ta.kpQgR4uQqMftOOVLZHhktNc90pR36E6H4oRngbPZ0hze",
+      "role": "technician",
+      "status": "active",
+      "full_name": "Chikku",
+      "phone": "+91 9000000003",
+      "staff_id": "STF-CHIKKU1",
+      "company_id": "default_company",
+      "created_at": "2026-06-01T00:18:18.627274+05:30"
+    }
+  ],
+  "staff": [
+    {
+      "staff_id": "STF-SARUN01",
+      "name": "Sarun",
+      "phone_number": "+91 9000000002",
+      "skill": "CCTV Installation",
+      "is_active": true,
+      "company_id": "default_company",
+      "created_at": "2026-06-01T00:18:18.627274+05:30"
+    },
+    {
+      "staff_id": "STF-CHIKKU1",
+      "name": "Chikku",
+      "phone_number": "+91 9000000003",
+      "skill": "Service & Repair",
+      "is_active": true,
+      "company_id": "default_company",
+      "created_at": "2026-06-01T00:18:18.627274+05:30"
+    }
+  ],
+  "customers": [
+    {
+      "customer_id": "CUS-DEMO0001",
+      "customer_name": "Demo Customer",
+      "phone_number": "9876543210",
+      "location": "Kochi",
+      "site_type": "Office",
+      "first_request_date": "2026-06-01",
+      "latest_request_date": "2026-06-01",
+      "total_jobs": 1,
+      "customer_key": "ph_9876543210",
+      "company_id": "default_company"
+    }
+  ],
+  "jobs": [
+    {
+      "job_id": "JOB-20260601-001",
+      "customer_id": "CUS-DEMO0001",
+      "customer_name": "Demo Customer",
+      "phone_number": "9876543210",
+      "location": "Kochi",
+      "site_type": "Office",
+      "work_type": "installation",
+      "complaint": "Install 4-camera CCTV setup",
+      "priority": "medium",
+      "scheduled_date": "2026-06-01",
+      "preferred_time": "10:00 AM",
+      "assigned_staff_id": "STF-SARUN01",
+      "assigned_staff_name": "Sarun",
+      "status": "pending",
+      "service_request_date": "2026-06-01",
+      "next_schedule_date": null,
+      "photo_url": null,
+      "customer_key": "ph_9876543210",
+      "company_id": "default_company"
+    }
+  ],
+  "daily_updates": [],
+  "attendance": [
+    {
+      "attendance_id": "ATT-DEMO0001",
+      "staff_id": "STF-SARUN01",
+      "staff_name": "Sarun",
+      "date": "2026-05-31",
+      "checkin_time": "2026-05-31T00:18:18.627274+05:30",
+      "checkout_time": null,
+      "checkin_latitude": 9.9312,
+      "checkin_longitude": 76.2673,
+      "checkout_latitude": null,
+      "checkout_longitude": null,
+      "checkin_photo_url": "https://res.cloudinary.com/demo/image/upload/checkin-test.jpg",
+      "checkout_photo_url": null,
+      "remarks": "Reached site and started work",
+      "checkout_remarks": null,
+      "is_checked_out": false,
+      "company_id": "default_company"
+    },
+    {
+      "attendance_id": "ATT-58901C14",
+      "staff_id": "USR-SAHIL01",
+      "staff_name": "Sahil Satheesh",
+      "date": "2026-06-01",
+      "checkin_time": "2026-06-01T00:18:20.695508+05:30",
+      "checkout_time": null,
+      "checkin_latitude": null,
+      "checkin_longitude": null,
+      "checkout_latitude": null,
+      "checkout_longitude": null,
+      "checkin_photo_url": null,
+      "checkout_photo_url": null,
+      "remarks": "Auto login attendance",
+      "checkout_remarks": null,
+      "is_checked_out": false,
+      "user_id": "USR-SAHIL01",
+      "source": "web_login",
+      "_id": "attendance-2"
+    }
+  ],
+  "attendance_allowances": [],
+  "billing": [],
+  "lookups": [
+    {
+      "list_type": "service_types",
+      "company_id": "default_company",
+      "items": [
+        {
+          "value": "installation",
+          "label": "Installation",
+          "is_active": true
+        },
+        {
+          "value": "maintenance",
+          "label": "Maintenance",
+          "is_active": true
+        },
+        {
+          "value": "repair",
+          "label": "Repair",
+          "is_active": true
+        },
+        {
+          "value": "inspection",
+          "label": "Inspection",
+          "is_active": true
+        },
+        {
+          "value": "upgrade",
+          "label": "Upgrade",
+          "is_active": true
+        },
+        {
+          "value": "removal",
+          "label": "Removal",
+          "is_active": true
+        }
+      ]
+    },
+    {
+      "list_type": "priority_levels",
+      "company_id": "default_company",
+      "items": [
+        {
+          "value": "low",
+          "label": "Low",
+          "is_active": true
+        },
+        {
+          "value": "medium",
+          "label": "Medium",
+          "is_active": true
+        },
+        {
+          "value": "high",
+          "label": "High",
+          "is_active": true
+        },
+        {
+          "value": "urgent",
+          "label": "Urgent",
+          "is_active": true
+        }
+      ]
+    },
+    {
+      "list_type": "status_options",
+      "company_id": "default_company",
+      "items": [
+        {
+          "value": "pending",
+          "label": "Pending",
+          "is_active": true
+        },
+        {
+          "value": "in_progress",
+          "label": "In Progress",
+          "is_active": true
+        },
+        {
+          "value": "complete",
+          "label": "Complete",
+          "is_active": true
+        },
+        {
+          "value": "cancelled",
+          "label": "Cancelled",
+          "is_active": true
+        }
+      ]
+    },
+    {
+      "list_type": "payment_modes",
+      "company_id": "default_company",
+      "items": [
+        {
+          "value": "cash",
+          "label": "Cash",
+          "is_active": true
+        },
+        {
+          "value": "upi",
+          "label": "UPI",
+          "is_active": true
+        },
+        {
+          "value": "bank_transfer",
+          "label": "Bank Transfer",
+          "is_active": true
+        },
+        {
+          "value": "cheque",
+          "label": "Cheque",
+          "is_active": true
+        },
+        {
+          "value": "card",
+          "label": "Card",
+          "is_active": true
+        },
+        {
+          "value": "other",
+          "label": "Other",
+          "is_active": true
+        }
+      ]
+    }
+  ],
+  "inventory": [
+    {
+      "_id": "INV-2B76C010",
+      "barcode": "CAM-DEMO-001",
+      "item_name": "Demo CCTV Camera",
+      "category": "Camera",
+      "brand": "FieldNexa",
+      "unit_type": "Pcs",
+      "purchase_price": 1200.0,
+      "selling_price": 1800.0,
+      "opening_quantity": 8.0,
+      "current_quantity": 8.0,
+      "minimum_stock_level": 2.0,
+      "item_photo": null,
+      "remarks": "Demo stock item",
+      "status": "active",
+      "company_id": "default_company",
+      "created_at": "2026-06-01T00:18:18.627274+05:30",
+      "updated_at": "2026-06-01T00:18:18.627274+05:30"
+    }
+  ],
+  "inventory_transactions": [
+    {
+      "_id": "TXN-596BABEA",
+      "inventory_item_id": "INV-2B76C010",
+      "barcode": "CAM-DEMO-001",
+      "transaction_type": "opening_stock",
+      "quantity_changed": 8.0,
+      "balance_after_transaction": 8.0,
+      "done_by_user_id": "USR-SAHIL01",
+      "transaction_datetime": "2026-06-01T00:18:18.627274+05:30",
+      "remarks": "Opening stock",
+      "company_id": "default_company"
+    }
+  ],
+  "job_inventory_usage": [],
+  "notifications": [],
+  "push_tokens": [],
+  "leaves": [],
+  "tasks": [],
+  "counters": [
+    {
+      "_id": "job_default_company_20260601",
+      "seq": 1
+    }
+  ],
+  "audit_logs": []
+}
