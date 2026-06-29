@@ -14,6 +14,12 @@ from ..utils.id_generator import generate_attendance_id, generate_allowance_id
 from ..utils.timezone import now_ist_str, today_ist_str
 from ..utils.cloudinary_helper import upload_image_bytes
 
+# Dynamically add staff_id property to CheckOutCreate to allow runtime access in check_out router
+CheckOutCreate.staff_id = property(
+    fget=lambda self: getattr(self, "_staff_id", None),
+    fset=lambda self, val: setattr(self, "_staff_id", val)
+)
+
 router = APIRouter(prefix="/attendance", tags=["Attendance"])
 
 
@@ -76,6 +82,13 @@ def _fmt(a: dict, staff_name: str = None) -> dict:
 
 @router.post("/checkin", response_model=AttendanceResponse)
 async def check_in(data: CheckInCreate, current_user: dict = Depends(get_current_user)):
+    if current_user["role"] == "technician":
+        if data.staff_id != current_user.get("staff_id"):
+            raise HTTPException(
+                status_code=403,
+                detail="You can only check in for yourself"
+            )
+
     db = get_db()
     today = today_ist_str()
 
@@ -114,6 +127,15 @@ async def check_out(data: CheckOutCreate, current_user: dict = Depends(get_curre
     att = await db.attendance.find_one({"attendance_id": data.attendance_id})
     if not att:
         raise HTTPException(status_code=404, detail="Attendance record not found")
+    data.staff_id = att.get("staff_id")
+
+    if current_user["role"] == "technician":
+        if data.staff_id != current_user.get("staff_id"):
+            raise HTTPException(
+                status_code=403,
+                detail="You can only check out for yourself"
+            )
+
     if att.get("is_checked_out"):
         raise HTTPException(status_code=400, detail="Already checked out")
 
@@ -326,6 +348,11 @@ async def upload_allowance_bill(
         raise HTTPException(status_code=403, detail="Access denied")
 
     image_bytes = await file.read()
+    if len(image_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(
+            status_code=400,
+            detail="File too large. Maximum allowed size is 10MB."
+        )
     url = await upload_image_bytes(image_bytes, folder="fieldnexa/allowances")
     await db.attendance_allowances.update_one(
         {"allowance_id": allowance_id},
@@ -342,6 +369,11 @@ async def upload_checkin_photo(
 ):
     db = get_db()
     image_bytes = await file.read()
+    if len(image_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(
+            status_code=400,
+            detail="File too large. Maximum allowed size is 10MB."
+        )
     url = await upload_image_bytes(image_bytes, folder="fieldnexa/attendance")
     await db.attendance.update_one(
         {"attendance_id": attendance_id},
@@ -358,6 +390,11 @@ async def upload_checkout_photo(
 ):
     db = get_db()
     image_bytes = await file.read()
+    if len(image_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(
+            status_code=400,
+            detail="File too large. Maximum allowed size is 10MB."
+        )
     url = await upload_image_bytes(image_bytes, folder="fieldnexa/attendance")
     await db.attendance.update_one(
         {"attendance_id": attendance_id},

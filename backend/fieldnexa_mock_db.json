@@ -11,62 +11,94 @@
       "gst_number": null,
       "subscription_plan": "trial",
       "max_technicians": 10,
-      "trial_start_date": "2026-06-01",
+      "trial_start_date": "2026-06-28",
       "trial_end_date": "2036-12-31",
       "is_active": true,
-      "created_at": "2026-06-01T00:18:18.627274+05:30",
-      "last_login": "2026-06-01T00:18:21.154285+05:30",
-      "last_activity": "2026-06-01T00:18:21.176608+05:30"
+      "created_at": "2026-06-28T22:21:58.129188+05:30",
+      "last_login": "2026-06-29T23:21:04.991465+05:30",
+      "last_activity": "2026-06-29T23:27:19.529260+05:30"
+    },
+    {
+      "company_id": "e7c6e2d1-7b7b-425a-be6d-ee039b157c64",
+      "company_name": "Enhance Company",
+      "company_code": "enhance-comp",
+      "logo": null,
+      "email": "admin@enhance.com",
+      "phone": "9998887779",
+      "address": null,
+      "gst_number": null,
+      "subscription_plan": "trial",
+      "max_technicians": 2,
+      "trial_start_date": "2026-06-28",
+      "trial_end_date": "2026-08-04",
+      "is_active": true,
+      "created_at": "2026-06-28T22:21:59.733579+05:30",
+      "last_login": "2026-06-28T22:21:59.733592+05:30",
+      "last_activity": "2026-06-28T22:22:00.060122+05:30",
+      "_id": "companies-2"
     }
   ],
   "users": [
     {
       "user_id": "USR-SUPERADMIN01",
       "username": "superadmin",
-      "password_hash": "$2b$12$gKGiPixHaHWo/e9exZlbBuShfY.oG5CD/EKtejXJp3bnLj0gfKZaq",
+      "password_hash": "$2b$12$r4eKDuw4BUmrZudQ1jQ6TOFicp07DahXemnwP3lJ1j7SG5dHrL1VO",
       "role": "super_admin",
       "status": "active",
       "full_name": "Super Admin",
       "phone": "+91 9000000000",
       "staff_id": null,
       "company_id": null,
-      "created_at": "2026-06-01T00:18:18.627274+05:30"
+      "created_at": "2026-06-28T22:21:58.129188+05:30"
     },
     {
       "user_id": "USR-SAHIL01",
       "username": "sahil",
-      "password_hash": "$2b$12$sPtOcFqDB1qbN10GVa/Fj.affh6S.fSm5XHBo4Apd0ekTVScnOWQm",
+      "password_hash": "$2b$12$OCid.UCth.e5aC1hFLrl4.7tgjy7XlLYE95sH3.g2m0TgmTS81642",
       "role": "admin",
       "status": "active",
       "full_name": "Sahil Satheesh",
       "phone": "+91 9000000001",
       "staff_id": null,
       "company_id": "default_company",
-      "created_at": "2026-06-01T00:18:18.627274+05:30"
+      "created_at": "2026-06-28T22:21:58.129188+05:30"
     },
     {
       "user_id": "USR-SARUN01",
       "username": "sarun",
-      "password_hash": "$2b$12$vsJsTIdfTSdbix6X75b6UOeFyjKUFx/wF553gjP4V6MjLNsH/BNCW",
+      "password_hash": "$2b$12$XeSAS5EEdlycJVzMPb1L5uUzCStxbMRoiwKaAKb6TI.jsdX1vbHPu",
       "role": "technician",
       "status": "active",
       "full_name": "Sarun",
       "phone": "+91 9000000002",
       "staff_id": "STF-SARUN01",
       "company_id": "default_company",
-      "created_at": "2026-06-01T00:18:18.627274+05:30"
+      "created_at": "2026-06-28T22:21:58.129188+05:30"
     },
     {
       "user_id": "USR-CHIKKU1",
       "username": "chikku",
-      "password_hash": "$2b$12$SN9lr8Ta.kpQgR4uQqMftOOVLZHhktNc90pR36E6H4oRngbPZ0hze",
+      "password_hash": "$2b$12$rPtjDmxquxIwjW0FzmZ7Puou4jf7do0q8yPRLdDRYtvM2pjZfnGxq",
       "role": "technician",
       "status": "active",
       "full_name": "Chikku",
       "phone": "+91 9000000003",
       "staff_id": "STF-CHIKKU1",
       "company_id": "default_company",
-      "created_at": "2026-06-01T00:18:18.627274+05:30"
+      "created_at": "2026-06-28T22:21:58.129188+05:30"
+    },
+    {
+      "user_id": "USR-0BCA197B",
+      "username": "admin@enhance.com",
+      "password_hash": "$2b$12$HrHELFmtNLZuAAdh.qIbL.GAHZNZHyeGdQVdhxBtPcaH8aubhnWEq",
+      "role": "admin",
+      "status": "active",
+      "full_name": "Admin Enhance",
+      "phone": "9998887779",
+      "staff_id": null,
+      "company_id": "e7c6e2d1-7b7b-425a-be6d-ee039b157c64",
+      "created_at": "2026-06-28T22:22:00.035053+05:30",
+      "_id": "users-5"
     }
   ],
   "staff": [
@@ -77,7 +109,7 @@
       "skill": "CCTV Installation",
       "is_active": true,
       "company_id": "default_company",
-      "created_at": "2026-06-01T00:18:18.627274+05:30"
+      "created_at": "2026-06-28T22:21:58.129188+05:30"
     },
     {
       "staff_id": "STF-CHIKKU1",
@@ -86,7 +118,7 @@
       "skill": "Service & Repair",
       "is_active": true,
       "company_id": "default_company",
-      "created_at": "2026-06-01T00:18:18.627274+05:30"
+      "created_at": "2026-06-28T22:21:58.129188+05:30"
     }
   ],
   "customers": [
@@ -96,16 +128,76 @@
       "phone_number": "9876543210",
       "location": "Kochi",
       "site_type": "Office",
-      "first_request_date": "2026-06-01",
-      "latest_request_date": "2026-06-01",
+      "first_request_date": "2026-06-28",
+      "latest_request_date": "2026-06-28",
       "total_jobs": 1,
       "customer_key": "ph_9876543210",
       "company_id": "default_company"
+    },
+    {
+      "customer_id": "CUS-96441B80",
+      "customer_name": "E2E Customer 1782668265003",
+      "phone_number": "9868265003",
+      "alternative_phone_number": null,
+      "location": "Kochi",
+      "map_location": null,
+      "site_type": "Office",
+      "first_request_date": "2026-06-28",
+      "latest_request_date": "2026-06-28",
+      "total_jobs": 1,
+      "customer_key": "ph_9868265003",
+      "company_id": "default_company",
+      "_id": "customers-2"
+    },
+    {
+      "customer_id": "CUS-922B976F",
+      "customer_name": "E2E Customer 1782668407055",
+      "phone_number": "9868407055",
+      "alternative_phone_number": null,
+      "location": "Kochi",
+      "map_location": null,
+      "site_type": "Office",
+      "first_request_date": "2026-06-28",
+      "latest_request_date": "2026-06-28",
+      "total_jobs": 1,
+      "customer_key": "ph_9868407055",
+      "company_id": "default_company",
+      "_id": "customers-3"
+    },
+    {
+      "customer_id": "CUS-1A3FC28A",
+      "customer_name": "E2E Customer 1782668497774",
+      "phone_number": "9868497774",
+      "alternative_phone_number": null,
+      "location": "Kochi",
+      "map_location": null,
+      "site_type": "Office",
+      "first_request_date": "2026-06-28",
+      "latest_request_date": "2026-06-28",
+      "total_jobs": 1,
+      "customer_key": "ph_9868497774",
+      "company_id": "default_company",
+      "_id": "customers-4"
+    },
+    {
+      "customer_id": "CUS-6520A5C0",
+      "customer_name": "E2E Customer 1782668508211",
+      "phone_number": "9868508211",
+      "alternative_phone_number": null,
+      "location": "Kochi",
+      "map_location": null,
+      "site_type": "Office",
+      "first_request_date": "2026-06-28",
+      "latest_request_date": "2026-06-28",
+      "total_jobs": 1,
+      "customer_key": "ph_9868508211",
+      "company_id": "default_company",
+      "_id": "customers-5"
     }
   ],
   "jobs": [
     {
-      "job_id": "JOB-20260601-001",
+      "job_id": "JOB-20260628-001",
       "customer_id": "CUS-DEMO0001",
       "customer_name": "Demo Customer",
       "phone_number": "9876543210",
@@ -113,27 +205,204 @@
       "site_type": "Office",
       "work_type": "installation",
       "complaint": "Install 4-camera CCTV setup",
-      "priority": "medium",
-      "scheduled_date": "2026-06-01",
+      "priority": "urgent",
+      "scheduled_date": "2026-06-29",
       "preferred_time": "10:00 AM",
       "assigned_staff_id": "STF-SARUN01",
       "assigned_staff_name": "Sarun",
       "status": "pending",
-      "service_request_date": "2026-06-01",
+      "service_request_date": "2026-06-28",
       "next_schedule_date": null,
       "photo_url": null,
       "customer_key": "ph_9876543210",
       "company_id": "default_company"
+    },
+    {
+      "job_id": "JOB-20260628-002",
+      "customer_id": "CUS-96441B80",
+      "customer_name": "E2E Customer 1782668265003",
+      "phone_number": "9868265003",
+      "location": "Kochi",
+      "map_location": null,
+      "site_type": "Office",
+      "work_type": "installation",
+      "complaint": "Install test camera set",
+      "priority": "medium",
+      "scheduled_date": null,
+      "preferred_time": null,
+      "assigned_staff_id": "STF-SARUN01",
+      "assigned_staff_name": "Sarun",
+      "status": "complete",
+      "service_request_date": "2026-06-28",
+      "next_schedule_date": null,
+      "photo_url": null,
+      "customer_key": "ph_9868265003",
+      "company_id": "default_company",
+      "_id": "jobs-2"
+    },
+    {
+      "job_id": "JOB-20260628-003",
+      "customer_id": "CUS-922B976F",
+      "customer_name": "E2E Customer 1782668407055",
+      "phone_number": "9868407055",
+      "location": "Kochi",
+      "map_location": null,
+      "site_type": "Office",
+      "work_type": "installation",
+      "complaint": "Install test camera set",
+      "priority": "medium",
+      "scheduled_date": null,
+      "preferred_time": null,
+      "assigned_staff_id": "STF-SARUN01",
+      "assigned_staff_name": "Sarun",
+      "status": "complete",
+      "service_request_date": "2026-06-28",
+      "next_schedule_date": null,
+      "photo_url": null,
+      "customer_key": "ph_9868407055",
+      "company_id": "default_company",
+      "_id": "jobs-3"
+    },
+    {
+      "job_id": "JOB-20260628-004",
+      "customer_id": "CUS-1A3FC28A",
+      "customer_name": "E2E Customer 1782668497774",
+      "phone_number": "9868497774",
+      "location": "Kochi",
+      "map_location": null,
+      "site_type": "Office",
+      "work_type": "installation",
+      "complaint": "Install test camera set",
+      "priority": "medium",
+      "scheduled_date": null,
+      "preferred_time": null,
+      "assigned_staff_id": "STF-SARUN01",
+      "assigned_staff_name": "Sarun",
+      "status": "complete",
+      "service_request_date": "2026-06-28",
+      "next_schedule_date": null,
+      "photo_url": null,
+      "customer_key": "ph_9868497774",
+      "company_id": "default_company",
+      "_id": "jobs-4"
+    },
+    {
+      "job_id": "JOB-20260628-005",
+      "customer_id": "CUS-6520A5C0",
+      "customer_name": "E2E Customer 1782668508211",
+      "phone_number": "9868508211",
+      "location": "Kochi",
+      "map_location": null,
+      "site_type": "Office",
+      "work_type": "installation",
+      "complaint": "Install test camera set",
+      "priority": "medium",
+      "scheduled_date": null,
+      "preferred_time": null,
+      "assigned_staff_id": "STF-SARUN01",
+      "assigned_staff_name": "Sarun",
+      "status": "complete",
+      "service_request_date": "2026-06-28",
+      "next_schedule_date": null,
+      "photo_url": null,
+      "customer_key": "ph_9868508211",
+      "company_id": "default_company",
+      "_id": "jobs-5"
     }
   ],
-  "daily_updates": [],
+  "daily_updates": [
+    {
+      "update_id": "UPD-EF047ADD",
+      "update_time": "2026-06-28T23:07:51.232701+05:30",
+      "job_id": "JOB-20260628-002",
+      "assigned_staff_id": "STF-SARUN01",
+      "staff_name": "Sarun",
+      "work_type": "installation",
+      "status": "complete",
+      "work_event": null,
+      "location": null,
+      "visit_notes": "Completed by E2E test",
+      "expense": 300.0,
+      "service_bill": 0.0,
+      "collected_amount": 2000.0,
+      "invoice": null,
+      "invoice_amount": 5100.0,
+      "inventory_used": [],
+      "manual_inventory_items": [],
+      "company_id": "default_company",
+      "_id": "daily_updates-1"
+    },
+    {
+      "update_id": "UPD-FDAB90FE",
+      "update_time": "2026-06-28T23:10:12.221961+05:30",
+      "job_id": "JOB-20260628-003",
+      "assigned_staff_id": "STF-SARUN01",
+      "staff_name": "Sarun",
+      "work_type": "installation",
+      "status": "complete",
+      "work_event": null,
+      "location": null,
+      "visit_notes": "Completed by E2E test",
+      "expense": 300.0,
+      "service_bill": 0.0,
+      "collected_amount": 2000.0,
+      "invoice": null,
+      "invoice_amount": 5100.0,
+      "inventory_used": [],
+      "manual_inventory_items": [],
+      "company_id": "default_company",
+      "_id": "daily_updates-2"
+    },
+    {
+      "update_id": "UPD-B6CED1C6",
+      "update_time": "2026-06-28T23:11:46.446541+05:30",
+      "job_id": "JOB-20260628-004",
+      "assigned_staff_id": "STF-SARUN01",
+      "staff_name": "Sarun",
+      "work_type": "installation",
+      "status": "complete",
+      "work_event": null,
+      "location": null,
+      "visit_notes": "Completed by E2E test",
+      "expense": 300.0,
+      "service_bill": 0.0,
+      "collected_amount": 2000.0,
+      "invoice": null,
+      "invoice_amount": 5100.0,
+      "inventory_used": [],
+      "manual_inventory_items": [],
+      "company_id": "default_company",
+      "_id": "daily_updates-3"
+    },
+    {
+      "update_id": "UPD-FECC8022",
+      "update_time": "2026-06-28T23:11:54.707753+05:30",
+      "job_id": "JOB-20260628-005",
+      "assigned_staff_id": "STF-SARUN01",
+      "staff_name": "Sarun",
+      "work_type": "installation",
+      "status": "complete",
+      "work_event": null,
+      "location": null,
+      "visit_notes": "Completed by E2E test",
+      "expense": 300.0,
+      "service_bill": 0.0,
+      "collected_amount": 2000.0,
+      "invoice": null,
+      "invoice_amount": 5100.0,
+      "inventory_used": [],
+      "manual_inventory_items": [],
+      "company_id": "default_company",
+      "_id": "daily_updates-4"
+    }
+  ],
   "attendance": [
     {
       "attendance_id": "ATT-DEMO0001",
       "staff_id": "STF-SARUN01",
       "staff_name": "Sarun",
-      "date": "2026-05-31",
-      "checkin_time": "2026-05-31T00:18:18.627274+05:30",
+      "date": "2026-06-27",
+      "checkin_time": "2026-06-27T22:21:58.129188+05:30",
       "checkout_time": null,
       "checkin_latitude": 9.9312,
       "checkin_longitude": 76.2673,
@@ -147,11 +416,32 @@
       "company_id": "default_company"
     },
     {
-      "attendance_id": "ATT-58901C14",
+      "attendance_id": "ATT-9D39F672",
+      "staff_id": "USR-0BCA197B",
+      "staff_name": "Admin Enhance",
+      "date": "2026-06-28",
+      "checkin_time": "2026-06-28T22:22:00.047011+05:30",
+      "checkout_time": null,
+      "checkin_latitude": null,
+      "checkin_longitude": null,
+      "checkout_latitude": null,
+      "checkout_longitude": null,
+      "checkin_photo_url": null,
+      "checkout_photo_url": null,
+      "remarks": "Auto login attendance",
+      "checkout_remarks": null,
+      "is_checked_out": false,
+      "user_id": "USR-0BCA197B",
+      "source": "web_login",
+      "company_id": "e7c6e2d1-7b7b-425a-be6d-ee039b157c64",
+      "_id": "attendance-2"
+    },
+    {
+      "attendance_id": "ATT-79C95C37",
       "staff_id": "USR-SAHIL01",
       "staff_name": "Sahil Satheesh",
-      "date": "2026-06-01",
-      "checkin_time": "2026-06-01T00:18:20.695508+05:30",
+      "date": "2026-06-28",
+      "checkin_time": "2026-06-28T23:07:06.141902+05:30",
       "checkout_time": null,
       "checkin_latitude": null,
       "checkin_longitude": null,
@@ -164,11 +454,99 @@
       "is_checked_out": false,
       "user_id": "USR-SAHIL01",
       "source": "web_login",
-      "_id": "attendance-2"
+      "_id": "attendance-3"
+    },
+    {
+      "attendance_id": "ATT-66CE662D",
+      "staff_id": "STF-SARUN01",
+      "staff_name": "Sarun",
+      "date": "2026-06-29",
+      "checkin_time": "2026-06-29T23:21:21.282041+05:30",
+      "checkout_time": null,
+      "checkin_latitude": 12.9752468,
+      "checkin_longitude": 77.7574896,
+      "checkout_latitude": null,
+      "checkout_longitude": null,
+      "checkin_photo_url": "https://res.cloudinary.com/dgbbh6fip/image/upload/v1782755484/fieldnexa/attendance/mqwkyvfqaw0bjzvzyxog.jpg",
+      "checkout_photo_url": null,
+      "remarks": "Auto check-in from technician login",
+      "checkout_remarks": null,
+      "is_checked_out": false,
+      "company_id": "default_company",
+      "_id": "attendance-4"
     }
   ],
   "attendance_allowances": [],
-  "billing": [],
+  "billing": [
+    {
+      "billing_id": "BIL-F5867842",
+      "job_id": "JOB-20260628-002",
+      "customer_name": "E2E Customer 1782668265003",
+      "complete_date": "2026-06-28",
+      "work_type": "installation",
+      "invoice_amount": 5100.0,
+      "expense": 300.0,
+      "material_amount": 0.0,
+      "profit": 6800.0,
+      "profit_percentage": 95.77,
+      "collected_amount": 2000.0,
+      "payment_mode": "cash",
+      "payment_id": "",
+      "company_id": "default_company",
+      "_id": "billing-1"
+    },
+    {
+      "billing_id": "BIL-5CBC6AF5",
+      "job_id": "JOB-20260628-003",
+      "customer_name": "E2E Customer 1782668407055",
+      "complete_date": "2026-06-28",
+      "work_type": "installation",
+      "invoice_amount": 5100.0,
+      "expense": 300.0,
+      "material_amount": 0.0,
+      "profit": 6800.0,
+      "profit_percentage": 95.77,
+      "collected_amount": 2000.0,
+      "payment_mode": "cash",
+      "payment_id": "",
+      "company_id": "default_company",
+      "_id": "billing-2"
+    },
+    {
+      "billing_id": "BIL-E32BC0AA",
+      "job_id": "JOB-20260628-004",
+      "customer_name": "E2E Customer 1782668497774",
+      "complete_date": "2026-06-28",
+      "work_type": "installation",
+      "invoice_amount": 5100.0,
+      "expense": 300.0,
+      "material_amount": 0.0,
+      "profit": 6800.0,
+      "profit_percentage": 95.77,
+      "collected_amount": 2000.0,
+      "payment_mode": "cash",
+      "payment_id": "",
+      "company_id": "default_company",
+      "_id": "billing-3"
+    },
+    {
+      "billing_id": "BIL-2D3E2324",
+      "job_id": "JOB-20260628-005",
+      "customer_name": "E2E Customer 1782668508211",
+      "complete_date": "2026-06-28",
+      "work_type": "installation",
+      "invoice_amount": 5100.0,
+      "expense": 300.0,
+      "material_amount": 0.0,
+      "profit": 6800.0,
+      "profit_percentage": 95.77,
+      "collected_amount": 2000.0,
+      "payment_mode": "cash",
+      "payment_id": "",
+      "company_id": "default_company",
+      "_id": "billing-4"
+    }
+  ],
   "lookups": [
     {
       "list_type": "service_types",
@@ -293,11 +671,135 @@
           "is_active": true
         }
       ]
+    },
+    {
+      "company_id": "e7c6e2d1-7b7b-425a-be6d-ee039b157c64",
+      "list_type": "service_types",
+      "items": [
+        {
+          "value": "installation",
+          "label": "Installation",
+          "is_active": true
+        },
+        {
+          "value": "maintenance",
+          "label": "Maintenance",
+          "is_active": true
+        },
+        {
+          "value": "repair",
+          "label": "Repair",
+          "is_active": true
+        },
+        {
+          "value": "inspection",
+          "label": "Inspection",
+          "is_active": true
+        },
+        {
+          "value": "upgrade",
+          "label": "Upgrade",
+          "is_active": true
+        },
+        {
+          "value": "removal",
+          "label": "Removal",
+          "is_active": true
+        }
+      ]
+    },
+    {
+      "company_id": "e7c6e2d1-7b7b-425a-be6d-ee039b157c64",
+      "list_type": "priority_levels",
+      "items": [
+        {
+          "value": "low",
+          "label": "Low",
+          "is_active": true
+        },
+        {
+          "value": "medium",
+          "label": "Medium",
+          "is_active": true
+        },
+        {
+          "value": "high",
+          "label": "High",
+          "is_active": true
+        },
+        {
+          "value": "urgent",
+          "label": "Urgent",
+          "is_active": true
+        }
+      ]
+    },
+    {
+      "company_id": "e7c6e2d1-7b7b-425a-be6d-ee039b157c64",
+      "list_type": "status_options",
+      "items": [
+        {
+          "value": "pending",
+          "label": "Pending",
+          "is_active": true
+        },
+        {
+          "value": "in_progress",
+          "label": "In Progress",
+          "is_active": true
+        },
+        {
+          "value": "complete",
+          "label": "Complete",
+          "is_active": true
+        },
+        {
+          "value": "cancelled",
+          "label": "Cancelled",
+          "is_active": true
+        }
+      ]
+    },
+    {
+      "company_id": "e7c6e2d1-7b7b-425a-be6d-ee039b157c64",
+      "list_type": "payment_modes",
+      "items": [
+        {
+          "value": "cash",
+          "label": "Cash",
+          "is_active": true
+        },
+        {
+          "value": "upi",
+          "label": "UPI",
+          "is_active": true
+        },
+        {
+          "value": "bank_transfer",
+          "label": "Bank Transfer",
+          "is_active": true
+        },
+        {
+          "value": "cheque",
+          "label": "Cheque",
+          "is_active": true
+        },
+        {
+          "value": "card",
+          "label": "Card",
+          "is_active": true
+        },
+        {
+          "value": "other",
+          "label": "Other",
+          "is_active": true
+        }
+      ]
     }
   ],
   "inventory": [
     {
-      "_id": "INV-2B76C010",
+      "_id": "INV-4D9EAB66",
       "barcode": "CAM-DEMO-001",
       "item_name": "Demo CCTV Camera",
       "category": "Camera",
@@ -312,34 +814,287 @@
       "remarks": "Demo stock item",
       "status": "active",
       "company_id": "default_company",
-      "created_at": "2026-06-01T00:18:18.627274+05:30",
-      "updated_at": "2026-06-01T00:18:18.627274+05:30"
+      "created_at": "2026-06-28T22:21:58.129188+05:30",
+      "updated_at": "2026-06-28T22:21:58.129188+05:30"
     }
   ],
   "inventory_transactions": [
     {
-      "_id": "TXN-596BABEA",
-      "inventory_item_id": "INV-2B76C010",
+      "_id": "TXN-6F6F4EEC",
+      "inventory_item_id": "INV-4D9EAB66",
       "barcode": "CAM-DEMO-001",
       "transaction_type": "opening_stock",
       "quantity_changed": 8.0,
       "balance_after_transaction": 8.0,
       "done_by_user_id": "USR-SAHIL01",
-      "transaction_datetime": "2026-06-01T00:18:18.627274+05:30",
+      "transaction_datetime": "2026-06-28T22:21:58.129188+05:30",
       "remarks": "Opening stock",
       "company_id": "default_company"
     }
   ],
   "job_inventory_usage": [],
-  "notifications": [],
+  "notifications": [
+    {
+      "notification_id": "NTF-EE684D88F9",
+      "user_id": "USR-SAHIL01",
+      "title": "New Job Created",
+      "message": "JOB-20260628-002 - E2E Customer 1782668265003 (installation)",
+      "meta": {
+        "job_id": "JOB-20260628-002",
+        "type": "job_created"
+      },
+      "is_read": false,
+      "created_at": "2026-06-28T23:07:45.977543+05:30",
+      "company_id": "default_company",
+      "_id": "notifications-1"
+    },
+    {
+      "notification_id": "NTF-B3BAD79A70",
+      "user_id": "USR-SARUN01",
+      "title": "New Job Created",
+      "message": "JOB-20260628-002 - E2E Customer 1782668265003 (installation)",
+      "meta": {
+        "job_id": "JOB-20260628-002",
+        "type": "job_assigned"
+      },
+      "is_read": false,
+      "created_at": "2026-06-28T23:07:45.986120+05:30",
+      "company_id": "default_company",
+      "_id": "notifications-2"
+    },
+    {
+      "notification_id": "NTF-AE427F3DBD",
+      "user_id": "USR-SAHIL01",
+      "title": "Technician Job Update",
+      "message": "JOB-20260628-002 changed to complete by Sarun",
+      "meta": {
+        "job_id": "JOB-20260628-002",
+        "status": "complete",
+        "type": "technician_update"
+      },
+      "is_read": false,
+      "created_at": "2026-06-28T23:07:51.243079+05:30",
+      "company_id": "default_company",
+      "_id": "notifications-3"
+    },
+    {
+      "notification_id": "NTF-640B54955C",
+      "user_id": "USR-SAHIL01",
+      "title": "New Job Created",
+      "message": "JOB-20260628-003 - E2E Customer 1782668407055 (installation)",
+      "meta": {
+        "job_id": "JOB-20260628-003",
+        "type": "job_created"
+      },
+      "is_read": false,
+      "created_at": "2026-06-28T23:10:08.200878+05:30",
+      "company_id": "default_company",
+      "_id": "notifications-4"
+    },
+    {
+      "notification_id": "NTF-B4E1EB3D46",
+      "user_id": "USR-SARUN01",
+      "title": "New Job Created",
+      "message": "JOB-20260628-003 - E2E Customer 1782668407055 (installation)",
+      "meta": {
+        "job_id": "JOB-20260628-003",
+        "type": "job_assigned"
+      },
+      "is_read": false,
+      "created_at": "2026-06-28T23:10:08.203143+05:30",
+      "company_id": "default_company",
+      "_id": "notifications-5"
+    },
+    {
+      "notification_id": "NTF-6E0F2B31E1",
+      "user_id": "USR-SAHIL01",
+      "title": "Technician Job Update",
+      "message": "JOB-20260628-003 changed to complete by Sarun",
+      "meta": {
+        "job_id": "JOB-20260628-003",
+        "status": "complete",
+        "type": "technician_update"
+      },
+      "is_read": false,
+      "created_at": "2026-06-28T23:10:12.228798+05:30",
+      "company_id": "default_company",
+      "_id": "notifications-6"
+    },
+    {
+      "notification_id": "NTF-8826523337",
+      "user_id": "USR-SAHIL01",
+      "title": "New Job Created",
+      "message": "JOB-20260628-004 - E2E Customer 1782668497774 (installation)",
+      "meta": {
+        "job_id": "JOB-20260628-004",
+        "type": "job_created"
+      },
+      "is_read": false,
+      "created_at": "2026-06-28T23:11:39.118673+05:30",
+      "company_id": "default_company",
+      "_id": "notifications-7"
+    },
+    {
+      "notification_id": "NTF-D2527B7E3D",
+      "user_id": "USR-SARUN01",
+      "title": "New Job Created",
+      "message": "JOB-20260628-004 - E2E Customer 1782668497774 (installation)",
+      "meta": {
+        "job_id": "JOB-20260628-004",
+        "type": "job_assigned"
+      },
+      "is_read": false,
+      "created_at": "2026-06-28T23:11:39.121692+05:30",
+      "company_id": "default_company",
+      "_id": "notifications-8"
+    },
+    {
+      "notification_id": "NTF-E7A4FBDB06",
+      "user_id": "USR-SAHIL01",
+      "title": "Technician Job Update",
+      "message": "JOB-20260628-004 changed to complete by Sarun",
+      "meta": {
+        "job_id": "JOB-20260628-004",
+        "status": "complete",
+        "type": "technician_update"
+      },
+      "is_read": false,
+      "created_at": "2026-06-28T23:11:46.460045+05:30",
+      "company_id": "default_company",
+      "_id": "notifications-9"
+    },
+    {
+      "notification_id": "NTF-DAB8FFF8EA",
+      "user_id": "USR-SAHIL01",
+      "title": "New Job Created",
+      "message": "JOB-20260628-005 - E2E Customer 1782668508211 (installation)",
+      "meta": {
+        "job_id": "JOB-20260628-005",
+        "type": "job_created"
+      },
+      "is_read": false,
+      "created_at": "2026-06-28T23:11:49.607648+05:30",
+      "company_id": "default_company",
+      "_id": "notifications-10"
+    },
+    {
+      "notification_id": "NTF-5F76306DD4",
+      "user_id": "USR-SARUN01",
+      "title": "New Job Created",
+      "message": "JOB-20260628-005 - E2E Customer 1782668508211 (installation)",
+      "meta": {
+        "job_id": "JOB-20260628-005",
+        "type": "job_assigned"
+      },
+      "is_read": false,
+      "created_at": "2026-06-28T23:11:49.610619+05:30",
+      "company_id": "default_company",
+      "_id": "notifications-11"
+    },
+    {
+      "notification_id": "NTF-EE9A8DE648",
+      "user_id": "USR-SAHIL01",
+      "title": "Technician Job Update",
+      "message": "JOB-20260628-005 changed to complete by Sarun",
+      "meta": {
+        "job_id": "JOB-20260628-005",
+        "status": "complete",
+        "type": "technician_update"
+      },
+      "is_read": false,
+      "created_at": "2026-06-28T23:11:54.715520+05:30",
+      "company_id": "default_company",
+      "_id": "notifications-12"
+    }
+  ],
   "push_tokens": [],
-  "leaves": [],
+  "leaves": [
+    {
+      "leave_id": "LEV-EE731C3F",
+      "staff_id": "STF-SARUN01",
+      "staff_name": "Sarun",
+      "user_id": "USR-SARUN01",
+      "leave_type": "casual",
+      "from_date": "2026-05-20",
+      "to_date": "2026-05-21",
+      "reason": "E2E leave request 1782668413867",
+      "status": "approved",
+      "decision_note": "",
+      "decision_by_user_id": "USR-SAHIL01",
+      "decision_at": "2026-06-28T23:10:17.952311+05:30",
+      "created_at": "2026-06-28T23:10:13.879308+05:30",
+      "company_id": "default_company",
+      "_id": "leaves-1"
+    },
+    {
+      "leave_id": "LEV-5EF3B1D9",
+      "staff_id": "STF-SARUN01",
+      "staff_name": "Sarun",
+      "user_id": "USR-SARUN01",
+      "leave_type": "casual",
+      "from_date": "2026-05-20",
+      "to_date": "2026-05-21",
+      "reason": "E2E leave request 1782668509580",
+      "status": "approved",
+      "decision_note": "",
+      "decision_by_user_id": "USR-SAHIL01",
+      "decision_at": "2026-06-28T23:11:54.913288+05:30",
+      "created_at": "2026-06-28T23:11:49.589477+05:30",
+      "company_id": "default_company",
+      "_id": "leaves-2"
+    },
+    {
+      "leave_id": "LEV-87C66E68",
+      "staff_id": "STF-SARUN01",
+      "staff_name": "Sarun",
+      "user_id": "USR-SARUN01",
+      "leave_type": "casual",
+      "from_date": "2026-05-20",
+      "to_date": "2026-05-21",
+      "reason": "E2E leave request 1782668516803",
+      "status": "approved",
+      "decision_note": "",
+      "decision_by_user_id": "USR-SAHIL01",
+      "decision_at": "2026-06-28T23:12:00.126355+05:30",
+      "created_at": "2026-06-28T23:11:56.811600+05:30",
+      "company_id": "default_company",
+      "_id": "leaves-3"
+    }
+  ],
   "tasks": [],
   "counters": [
     {
-      "_id": "job_default_company_20260601",
-      "seq": 1
+      "_id": "job_default_company_20260628",
+      "seq": 5
     }
   ],
-  "audit_logs": []
+  "audit_logs": [
+    {
+      "log_id": "14c10330-4f42-4ede-85d0-00ad6ee83470",
+      "action": "company_created",
+      "company_id": "e7c6e2d1-7b7b-425a-be6d-ee039b157c64",
+      "company_name": "Enhance Company",
+      "username": "admin@enhance.com",
+      "timestamp": "2026-06-28T22:21:59.734703+05:30",
+      "_id": "audit_logs-1"
+    },
+    {
+      "log_id": "10e62c26-9218-4a0e-b2c6-8b7c8999f45f",
+      "action": "admin_login_as_company",
+      "company_id": "e7c6e2d1-7b7b-425a-be6d-ee039b157c64",
+      "company_name": "Enhance Company",
+      "username": "superadmin",
+      "timestamp": "2026-06-28T22:22:00.055302+05:30",
+      "_id": "audit_logs-2"
+    },
+    {
+      "log_id": "de7e43a5-8b1e-4958-a54e-35624947729c",
+      "action": "trial_extended",
+      "company_id": "e7c6e2d1-7b7b-425a-be6d-ee039b157c64",
+      "company_name": "Enhance Company",
+      "username": "superadmin",
+      "timestamp": "2026-06-28T22:22:00.067520+05:30",
+      "_id": "audit_logs-3"
+    }
+  ]
 }

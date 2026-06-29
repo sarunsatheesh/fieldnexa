@@ -13,3 +13,10 @@ mobile/.env
 backend/mock_db.json
 playwright-report/
 web/test-results/
+
+# Added for cleanup
+scripts/
+brain/
+backend/fieldnexa_mock_db.json
+**/__pycache__/
+**/.pytest_cache/

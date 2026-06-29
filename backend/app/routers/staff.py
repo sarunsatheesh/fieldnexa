@@ -165,6 +165,11 @@ async def upload_staff_photo(
         raise HTTPException(status_code=404, detail="Staff not found")
 
     image_bytes = await file.read()
+    if len(image_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(
+            status_code=400,
+            detail="File too large. Maximum allowed size is 10MB."
+        )
     url = await upload_image_bytes(image_bytes, folder="fieldnexa/staff")
     await db.staff.update_one({"staff_id": staff_id}, {"$set": {"photo_url": url}})
     return {"photo_url": url}

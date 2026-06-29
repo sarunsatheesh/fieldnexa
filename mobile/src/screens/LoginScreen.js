@@ -1,7 +1,22 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator, StatusBar, KeyboardAvoidingView, Platform } from 'react-native';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  Alert,
+  ActivityIndicator,
+  StatusBar,
+  KeyboardAvoidingView,
+  Platform,
+  Image,
+} from 'react-native';
+import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../context/AuthContext';
 import { colors, spacing, radius } from '../theme';
+import fieldNexaLogo from '../../assets/fieldnexa-logo.png';
 
 export default function LoginScreen() {
   const { login } = useAuth();
@@ -25,11 +40,44 @@ export default function LoginScreen() {
     return 'Something went wrong while trying to log in.';
   };
 
+  const captureLoginEvidence = async () => {
+    const camera = await ImagePicker.requestCameraPermissionsAsync();
+    if (camera.status !== 'granted') {
+      Alert.alert('Camera Required', 'Please allow camera access so your login photo can be captured.');
+      return null;
+    }
+
+    const photo = await ImagePicker.launchCameraAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.7,
+      allowsEditing: false,
+    });
+    if (photo.canceled || !photo.assets?.length) {
+      return null;
+    }
+
+    const location = await Location.requestForegroundPermissionsAsync();
+    if (location.status !== 'granted') {
+      Alert.alert('Location Required', 'Please allow location access so your login location can be recorded.');
+      return null;
+    }
+
+    const currentLocation = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+    return {
+      photoUri: photo.assets[0].uri,
+      coords: currentLocation.coords,
+    };
+  };
+
   const handleLogin = async () => {
-    if (!username || !password) { Alert.alert('Error', 'Please fill in all fields'); return; }
+    if (!username || !password) {
+      Alert.alert('Error', 'Please fill in all fields');
+      return;
+    }
+
     setLoading(true);
     try {
-      await login(username, password);
+      await login(username, password, captureLoginEvidence);
     } catch (err) {
       Alert.alert('Login Failed', getLoginErrorMessage(err));
     } finally {
@@ -39,9 +87,9 @@ export default function LoginScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.bg} />
+      <StatusBar barStyle="dark-content" backgroundColor={colors.bg} />
       <View style={styles.card}>
-        <Text style={styles.logo}>⚡ FieldNexa</Text>
+        <Image source={fieldNexaLogo} style={styles.logoImage} resizeMode="contain" />
         <Text style={styles.subtitle}>Field Service Management</Text>
         <Text style={styles.tagline}>Technician Mobile App</Text>
 
@@ -72,7 +120,7 @@ export default function LoginScreen() {
 
           <TouchableOpacity style={styles.btn} onPress={handleLogin} disabled={loading} activeOpacity={0.8}>
             {loading ? (
-              <ActivityIndicator color="#000" />
+              <ActivityIndicator color="#fff" />
             ) : (
               <Text style={styles.btnText}>Login</Text>
             )}
@@ -92,17 +140,19 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radius.xl,
+    borderRadius: radius.lg,
     padding: spacing['2xl'],
     borderWidth: 1,
     borderColor: colors.border,
+    shadowColor: colors.accent,
+    shadowOpacity: 0.08,
+    shadowRadius: 24,
+    elevation: 3,
   },
-  logo: {
-    fontSize: 32,
-    fontWeight: '800',
-    color: colors.accent,
-    textAlign: 'center',
-    marginBottom: spacing.xs,
+  logoImage: {
+    width: '100%',
+    height: 78,
+    marginBottom: spacing.md,
   },
   subtitle: {
     color: colors.textSecondary,
@@ -130,7 +180,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   input: {
-    backgroundColor: colors.surface2,
+    backgroundColor: '#ffffff',
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
@@ -146,7 +196,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   btnText: {
-    color: '#000',
+    color: '#fff',
     fontWeight: '700',
     fontSize: 16,
   },

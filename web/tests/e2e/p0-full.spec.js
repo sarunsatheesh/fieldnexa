@@ -13,7 +13,7 @@ async function apiLogin(api, username, password, platform = 'web') {
 
 async function loginWeb(page, username = 'sahil', password = 'password123') {
   await page.goto('/');
-  await page.locator('input[placeholder="Enter username"]').fill(username);
+  await page.locator('input[placeholder="Enter username or email"]').fill(username);
   await page.locator('input[placeholder="Enter password"]').fill(password);
   await page.getByRole('button', { name: /login/i }).click();
   await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible();

@@ -360,16 +360,10 @@ async def get_audit_logs(
 
 # CSV Export endpoints
 @router.get("/export/companies")
-async def export_companies(token: str = Query(...)):
-    # Authenticate via query token manually since downloads bypass Authorization headers in raw anchor tags
-    from ..auth.utils import decode_token
-    payload = decode_token(token)
-    username = payload.get("sub")
+async def export_companies(
+    current_user: dict = Depends(require_super_admin)
+):
     db = get_db()
-    user = await db.users.find_one({"username": username})
-    if not user or user.get("role") != "super_admin":
-        raise HTTPException(status_code=403, detail="Forbidden")
-
     companies = await db.companies.find({}).to_list(1000)
     output = io.StringIO()
     writer = csv.writer(output)
@@ -393,15 +387,10 @@ async def export_companies(token: str = Query(...)):
     )
 
 @router.get("/export/trials")
-async def export_trials(token: str = Query(...)):
-    from ..auth.utils import decode_token
-    payload = decode_token(token)
-    username = payload.get("sub")
+async def export_trials(
+    current_user: dict = Depends(require_super_admin)
+):
     db = get_db()
-    user = await db.users.find_one({"username": username})
-    if not user or user.get("role") != "super_admin":
-        raise HTTPException(status_code=403, detail="Forbidden")
-
     companies = await db.companies.find({"subscription_plan": "trial"}).to_list(1000)
     output = io.StringIO()
     writer = csv.writer(output)
@@ -432,15 +421,10 @@ async def export_trials(token: str = Query(...)):
     )
 
 @router.get("/export/usage")
-async def export_usage(token: str = Query(...)):
-    from ..auth.utils import decode_token
-    payload = decode_token(token)
-    username = payload.get("sub")
+async def export_usage(
+    current_user: dict = Depends(require_super_admin)
+):
     db = get_db()
-    user = await db.users.find_one({"username": username})
-    if not user or user.get("role") != "super_admin":
-        raise HTTPException(status_code=403, detail="Forbidden")
-
     companies = await db.companies.find({}).to_list(1000)
     output = io.StringIO()
     writer = csv.writer(output)

@@ -2,7 +2,7 @@ import axios from 'axios';
 import { Platform } from 'react-native';
 import storage from '../utils/storage';
 
-const DEFAULT_API_BASE = 'https://fieldnexa-backend-docker.onrender.com';
+const DEFAULT_API_BASE = 'http://192.168.29.173:8000';
 
 function trimTrailingSlash(url) {
   return url.replace(/\/+$/, '');
@@ -105,6 +105,7 @@ export const authApi = {
   setupStatus: () => api.get('/auth/setup-status'),
   login: (data) => api.post('/auth/login', data, { timeout: 10000 }),
   me: () => api.get('/auth/me'),
+  logout: () => api.post('/auth/logout'),
 };
 
 export const jobsApi = {

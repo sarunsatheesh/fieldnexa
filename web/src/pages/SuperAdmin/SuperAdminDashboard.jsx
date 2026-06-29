@@ -143,15 +143,45 @@ export default function SuperAdminDashboard() {
           <button onClick={() => navigate('/super-admin/companies/new')} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             ➕ Add Company
           </button>
-          <a href={superAdminApi.exportUrl('companies')} download className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button
+            className="btn btn-secondary"
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+            onClick={async () => {
+              try {
+                await superAdminApi.exportDownload('companies');
+              } catch (err) {
+                alert('Export failed. Please try again.');
+              }
+            }}
+          >
             📥 Export Companies
-          </a>
-          <a href={superAdminApi.exportUrl('trials')} download className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          </button>
+          <button
+            className="btn btn-secondary"
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+            onClick={async () => {
+              try {
+                await superAdminApi.exportDownload('trials');
+              } catch (err) {
+                alert('Export failed. Please try again.');
+              }
+            }}
+          >
             📥 Export Trials
-          </a>
-          <a href={superAdminApi.exportUrl('usage')} download className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          </button>
+          <button
+            className="btn btn-secondary"
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+            onClick={async () => {
+              try {
+                await superAdminApi.exportDownload('usage');
+              } catch (err) {
+                alert('Export failed. Please try again.');
+              }
+            }}
+          >
             📊 Export Usage Report
-          </a>
+          </button>
         </div>
       </div>
 

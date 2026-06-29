@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, RefreshControl, ActivityIndicator } from 'react-native';
-import { dashboardApi } from '../api';
+import { View, Text, ScrollView, StyleSheet, RefreshControl, ActivityIndicator, TouchableOpacity, Alert } from 'react-native';
+import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
+import { attendanceApi, dashboardApi } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { colors, spacing, radius } from '../theme';
 
 export default function DashboardScreen() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const [summary, setSummary] = useState(null);
   const [techPerf, setTechPerf] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -30,6 +32,73 @@ export default function DashboardScreen() {
   useEffect(() => {
     load();
   }, []);
+
+  const captureCheckoutEvidence = async () => {
+    const camera = await ImagePicker.requestCameraPermissionsAsync();
+    if (camera.status !== 'granted') {
+      Alert.alert('Camera Required', 'Please allow camera access so your checkout photo can be captured.');
+      return null;
+    }
+
+    const photo = await ImagePicker.launchCameraAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.7,
+      allowsEditing: false,
+    });
+    if (photo.canceled || !photo.assets?.length) {
+      return null;
+    }
+
+    const location = await Location.requestForegroundPermissionsAsync();
+    if (location.status !== 'granted') {
+      Alert.alert('Location Required', 'Please allow location access so your checkout location can be recorded.');
+      return null;
+    }
+
+    const currentLocation = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+    return {
+      photoUri: photo.assets[0].uri,
+      coords: currentLocation.coords,
+    };
+  };
+
+  const checkoutAndLogout = async () => {
+    try {
+      if (user?.role === 'technician' && user?.staff_id) {
+        const todayRes = await attendanceApi.today(user.staff_id);
+        const todayRecord = todayRes.data;
+        if (todayRecord && !todayRecord.is_checked_out) {
+          const evidence = await captureCheckoutEvidence();
+          if (!evidence) return;
+
+          await attendanceApi.checkOut({
+            attendance_id: todayRecord.attendance_id,
+            latitude: evidence.coords.latitude,
+            longitude: evidence.coords.longitude,
+            remarks: 'Checkout from dashboard logout',
+          });
+          await attendanceApi.uploadCheckoutPhoto(todayRecord.attendance_id, evidence.photoUri);
+        }
+      }
+
+      await logout();
+    } catch (e) {
+      Alert.alert('Logout Failed', e?.response?.data?.detail || e?.message || 'Could not complete checkout/logout.');
+    }
+  };
+
+  const handleLogout = () => {
+    Alert.alert(
+      'Logout',
+      user?.role === 'technician'
+        ? 'This will check you out with photo and location, then log you out.'
+        : 'Are you sure you want to log out?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Logout', style: 'destructive', onPress: checkoutAndLogout },
+      ]
+    );
+  };
 
   if (loading) {
     return (
@@ -68,6 +137,13 @@ export default function DashboardScreen() {
           <Text style={styles.roleBadgeText}>{user?.role?.toUpperCase()}</Text>
         </View>
       </View>
+
+      <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout} activeOpacity={0.8}>
+        <Text style={styles.logoutBtnText}>Logout</Text>
+        <Text style={styles.logoutBtnSub}>
+          {user?.role === 'technician' ? 'Checkout with photo and location' : 'End current session'}
+        </Text>
+      </TouchableOpacity>
 
       <Text style={styles.sectionLabel}>Jobs Overview</Text>
       <View style={styles.statsGrid}>
@@ -166,6 +242,15 @@ const styles = StyleSheet.create({
     borderColor: colors.accent,
   },
   roleBadgeText: { color: colors.accent, fontSize: 10, fontWeight: '700', letterSpacing: 1 },
+  logoutBtn: {
+    backgroundColor: colors.accent,
+    borderRadius: radius.lg,
+    marginHorizontal: spacing.base,
+    marginBottom: spacing.base,
+    padding: spacing.base,
+  },
+  logoutBtnText: { color: '#fff', fontWeight: '800', fontSize: 16 },
+  logoutBtnSub: { color: 'rgba(255,255,255,0.8)', fontSize: 12, marginTop: 2 },
   sectionLabel: {
     fontSize: 12,
     fontWeight: '700',

@@ -2,10 +2,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import asyncio
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
 
 from .config import settings
 from .database import connect_db, close_db, get_db, get_db_mode
 from .utils.cloudinary_helper import configure_cloudinary
+from .utils.attendance_auto_logout import auto_checkout_loop
 from .utils.job_reminders import job_reminder_loop
 from .routers import auth, users, staff, customers, jobs, updates, billing, attendance, lookups, dashboard, export, inventory, notifications, leaves, tasks, companies, super_admin
 
@@ -15,14 +19,16 @@ async def lifespan(app: FastAPI):
     await connect_db()
     configure_cloudinary()
     reminder_task = asyncio.create_task(job_reminder_loop(get_db()))
+    auto_checkout_task = asyncio.create_task(auto_checkout_loop(get_db()))
     try:
         yield
     finally:
-        reminder_task.cancel()
-        try:
-            await reminder_task
-        except asyncio.CancelledError:
-            pass
+        for task in (reminder_task, auto_checkout_task):
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
         await close_db()
 
 
@@ -32,6 +38,13 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+import os
+app.state.limiter = Limiter(
+    key_func=get_remote_address,
+    enabled=(settings.ENVIRONMENT != "test" and "PYTEST_CURRENT_TEST" not in os.environ)
+)
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # CORS
 app.add_middleware(

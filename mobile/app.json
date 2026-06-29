@@ -23,7 +23,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#2563eb"
+        "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true,
       "permissions": [
@@ -35,11 +35,11 @@
         "VIBRATE"
       ],
       "package": "com.anonymous.mobile",
-      "versionCode": 5
+      "versionCode": 7
     },
     "notification": {
       "icon": "./assets/adaptive-icon.png",
-      "color": "#2563eb"
+      "color": "#f51b35"
     },
     "web": {
       "favicon": "./assets/favicon.png"

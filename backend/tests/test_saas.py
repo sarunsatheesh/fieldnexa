@@ -255,7 +255,7 @@ def test_super_admin_enhancements(client, super_admin_token):
     assert "trial_extended" in actions
     
     # 6. Test CSV Export routes
-    res = client.get(f"/super-admin/export/companies?token={super_admin_token}")
+    res = client.get("/super-admin/export/companies", headers=headers_sa)
     assert res.status_code == 200
     assert "companies_report.csv" in res.headers["Content-Disposition"]
 

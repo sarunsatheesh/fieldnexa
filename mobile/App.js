@@ -16,7 +16,7 @@ import LoginScreen from './src/screens/LoginScreen';
 import DashboardScreen from './src/screens/DashboardScreen';
 import JobsScreen from './src/screens/JobsScreen';
 import JobDetailScreen from './src/screens/JobDetailScreen';
-import AttendanceScreen from './src/screens/AttendanceScreen';
+import ExpensesScreen from './src/screens/ExpensesScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import NotificationsScreen from './src/screens/NotificationsScreen';
 
@@ -130,7 +130,7 @@ function MainTabs() {
           let iconName;
           if (route.name === 'Dashboard') iconName = 'dashboard';
           else if (route.name === 'Jobs') iconName = 'work';
-          else if (route.name === 'Attendance') iconName = 'location-on';
+          else if (route.name === 'Expenses') iconName = 'receipt-long';
           else if (route.name === 'Notifications') iconName = 'notifications';
           else if (route.name === 'Settings') iconName = 'settings';
           return <Icon name={iconName} size={size} color={color} />;
@@ -149,7 +149,7 @@ function MainTabs() {
     >
       <Tab.Screen name="Dashboard" component={DashboardScreen} />
       <Tab.Screen name="Jobs" component={JobsStack} />
-      <Tab.Screen name="Attendance" component={AttendanceScreen} />
+      <Tab.Screen name="Expenses" component={ExpensesScreen} />
       <Tab.Screen
         name="Notifications"
         component={NotificationsScreen}

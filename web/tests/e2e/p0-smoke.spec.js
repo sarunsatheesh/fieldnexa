@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 async function loginWeb(page, username = 'sahil', password = 'password123') {
   await page.goto('/');
-  await page.locator('input[placeholder="Enter username"]').fill(username);
+  await page.locator('input[placeholder="Enter username or email"]').fill(username);
   await page.locator('input[placeholder="Enter password"]').fill(password);
   await page.getByRole('button', { name: /login/i }).click();
 }

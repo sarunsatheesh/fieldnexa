@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import storage from '../utils/storage';
-import { authApi } from '../api';
+import { attendanceApi, authApi } from '../api';
 
 const AuthContext = createContext(null);
 
@@ -27,19 +27,53 @@ export function AuthProvider({ children }) {
     init();
   }, []);
 
-  const login = async (username, password) => {
+  const login = async (username, password, getAttendanceEvidence = null) => {
     const res = await authApi.login({ username, password, platform: 'mobile' });
     const { access_token, user: userData } = res.data;
     await storage.multiSet([['token', access_token], ['user', JSON.stringify(userData)]]);
+
+    if (userData?.role === 'technician' && userData?.staff_id && getAttendanceEvidence) {
+      const attendanceEvidence = await getAttendanceEvidence();
+      if (!attendanceEvidence) {
+        await storage.multiRemove(['token', 'user']);
+        throw new Error('Photo and location are required for technician login.');
+      }
+
+      try {
+        const checkInRes = await attendanceApi.checkIn({
+          staff_id: userData.staff_id,
+          latitude: attendanceEvidence.coords.latitude,
+          longitude: attendanceEvidence.coords.longitude,
+          remarks: 'Auto check-in from technician login',
+        });
+
+        if (attendanceEvidence.photoUri) {
+          await attendanceApi.uploadCheckinPhoto(checkInRes.data.attendance_id, attendanceEvidence.photoUri);
+        }
+      } catch (error) {
+        const detail = error.response?.data?.detail || '';
+        if (!String(detail).toLowerCase().includes('already checked in')) {
+          await storage.multiRemove(['token', 'user']);
+          throw error;
+        }
+      }
+    }
+
     setToken(access_token);
     setUser(userData);
     return userData;
   };
 
   const logout = async () => {
-    await storage.multiRemove(['token', 'user']);
-    setToken(null);
-    setUser(null);
+    try {
+      await authApi.logout();
+    } catch (e) {
+      console.log('Server logout failed:', e?.response?.data || e?.message || e);
+    } finally {
+      await storage.multiRemove(['token', 'user']);
+      setToken(null);
+      setUser(null);
+    }
   };
 
   return (

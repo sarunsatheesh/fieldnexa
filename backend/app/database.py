@@ -29,10 +29,15 @@ async def connect_db():
         db_mode = "mongo"
         print(f"[OK] Connected to MongoDB: {settings.DATABASE_NAME}")
     except Exception as exc:
+        if settings.ENVIRONMENT == "production":
+            print(f"[FATAL] MongoDB unavailable in production: {exc}")
+            raise RuntimeError(
+                f"Cannot start server: MongoDB is unavailable: {exc}"
+            )
         client = None
         db = create_mock_database()
         db_mode = "mock"
-        print(f"[WARN] MongoDB unavailable, using local mock database instead: {exc}")
+        print(f"[WARN] MongoDB unavailable, falling back to mock database: {exc}")
 
 
 async def close_db():

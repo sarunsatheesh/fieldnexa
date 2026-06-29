@@ -1,4 +1,8 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request
+import os
+from slowapi import Limiter
+from slowapi.util import get_remote_address
+from ..config import settings
 from ..models.user import LoginRequest, TokenResponse, SetupRequest, UserResponse, UserRole, UserStatus
 from ..models.company import CompanyCreate
 from ..auth.utils import hash_password, verify_password, create_access_token, get_current_user
@@ -7,8 +11,13 @@ from ..utils.id_generator import generate_attendance_id, generate_user_id
 from ..utils.timezone import now_ist_str, today_ist_str
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+limiter = Limiter(
+    key_func=get_remote_address,
+    enabled=(settings.ENVIRONMENT != "test" and "PYTEST_CURRENT_TEST" not in os.environ)
+)
 
 AUTO_ATTENDANCE_ROLES = {"admin", "manager", "sales"}
+AUTO_CHECKOUT_ROLES = {"admin", "manager", "sales", "technician"}
 
 
 def _attendance_staff_id(user: dict) -> str:
@@ -69,7 +78,7 @@ async def _auto_check_in(db, user: dict):
 
 
 async def _auto_check_out(db, user: dict):
-    if user.get("role") not in AUTO_ATTENDANCE_ROLES:
+    if user.get("role") not in AUTO_CHECKOUT_ROLES:
         return
     today = today_ist_str()
     staff_id = _attendance_staff_id(user)
@@ -230,7 +239,8 @@ async def register_company(data: CompanyCreate):
 
 
 @router.post("/login", response_model=TokenResponse)
-async def login(data: LoginRequest):
+@limiter.limit("5/minute")
+async def login(request: Request, data: LoginRequest):
     db = get_db()
     user = await db.users.find_one({"username": data.username})
     if not user or not verify_password(data.password, user["password_hash"]):

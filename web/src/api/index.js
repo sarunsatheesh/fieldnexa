@@ -206,7 +206,25 @@ export const superAdminApi = {
   extendTrial: (companyId, days) => api.post(`/super-admin/companies/${companyId}/extend-trial`, { days }),
   impersonate: (companyId) => api.post(`/super-admin/companies/${companyId}/impersonate`),
   auditLogs: (params) => api.get('/super-admin/audit-logs', { params }),
-  exportUrl: (type) => `${API_BASE}/super-admin/export/${type}?token=${localStorage.getItem('token')}`,
+  exportDownload: async (type) => {
+    const token = localStorage.getItem('token');
+    const response = await fetch(
+      `${API_BASE}/super-admin/export/${type}`,
+      {
+        headers: { Authorization: `Bearer ${token}` }
+      }
+    );
+    if (!response.ok) throw new Error('Export failed');
+    const blob = await response.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${type}_report.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  },
 };
 
 export default api;

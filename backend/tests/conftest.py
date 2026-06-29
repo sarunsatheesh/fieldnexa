@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from app.config import settings
 settings.MONGODB_URL = "mock"
+settings.ENVIRONMENT = "test"
 
 from fastapi.testclient import TestClient
 from app.main import app
