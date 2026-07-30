@@ -42,6 +42,7 @@ export default function CompanyDetails() {
         is_active: res.data.company.is_active !== undefined ? res.data.company.is_active : true
       });
     } catch (err) {
+      console.error(err);
       setError('Failed to load company details.');
     } finally {
       setLoading(false);
@@ -56,6 +57,7 @@ export default function CompanyDetails() {
       setSuccess(`Company ${isActive ? 'activated' : 'suspended'} successfully.`);
       await loadCompanyDetails();
     } catch (err) {
+      console.error(err);
       setError('Failed to update company status.');
     }
     setConfirmAction(null);
@@ -69,6 +71,7 @@ export default function CompanyDetails() {
       setSuccess(`Trial successfully extended by +${days} days.`);
       await loadCompanyDetails();
     } catch (err) {
+      console.error(err);
       setError('Failed to extend trial.');
     }
     setConfirmAction(null);
@@ -85,6 +88,7 @@ export default function CompanyDetails() {
       setShowPlanModal(false);
       await loadCompanyDetails();
     } catch (err) {
+      console.error(err);
       setError('Failed to update plan limits.');
     } finally {
       setSavingLimits(false);
@@ -101,6 +105,7 @@ export default function CompanyDetails() {
       localStorage.removeItem('user'); // Force reload to pull impersonated profile
       window.location.href = '/';
     } catch (err) {
+      console.error(err);
       setError('Impersonation failed.');
       setConfirmAction(null);
     }

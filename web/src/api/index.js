@@ -81,6 +81,9 @@ export const jobsApi = {
   get: (id) => api.get(`/jobs/${id}`),
   create: (data) => api.post('/jobs/', data),
   update: (id, data) => api.put(`/jobs/${id}`, data),
+  acceptRequest: (id, data) => api.patch(`/jobs/${id}/accept`, data),
+  rejectRequest: (id, data) => api.patch(`/jobs/${id}/reject`, data),
+  delete: (id) => api.delete(`/jobs/${id}`),
   uploadPhoto: (id, file) => {
     const form = new FormData();
     form.append('file', file);
@@ -138,6 +141,7 @@ export const dashboardApi = {
   technicianPerformance: (params) => api.get('/dashboard/technician-performance', { params }),
   monthlyRevenue: (params) => api.get('/dashboard/monthly-revenue', { params }),
   attendanceSummary: (params) => api.get('/dashboard/attendance-summary', { params }),
+  fieldStaffStatus: () => api.get('/dashboard/field-staff-status'),
   technicianPerformanceReport: (params) => api.get('/dashboard/technician-performance-report', { params }),
   technicianPerformanceDeepDive: (params) => api.get('/dashboard/technician-performance-deep-dive', { params }),
 };
@@ -170,6 +174,7 @@ export const notificationsApi = {
   list: (limit = 30) => api.get('/notifications/', { params: { limit } }),
   unreadCount: () => api.get('/notifications/unread-count'),
   markRead: (id) => api.patch(`/notifications/${id}/read`),
+  clear: () => api.delete('/notifications/clear'),
 };
 
 export const leavesApi = {
@@ -185,6 +190,18 @@ export const tasksApi = {
   addSubtask: (id, data) => api.post(`/tasks/${id}/subtasks`, data),
   updateSubtask: (taskId, subtaskId, data) => api.patch(`/tasks/${taskId}/subtasks/${subtaskId}`, data),
   addComment: (id, data) => api.post(`/tasks/${id}/comments`, data),
+};
+
+export const publicApi = {
+  lookupCustomer: (phoneNumber, companyCode) =>
+    api.post('/public/lookup-customer', { phone_number: phoneNumber, company_code: companyCode }),
+  registerComplaint: (data) => api.post('/public/complaints', data),
+  uploadPhoto: (file) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.post('/public/complaints/photo', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+  },
+  track: (jobId) => api.get(`/public/track/${jobId}`),
 };
 
 export const companiesApi = {

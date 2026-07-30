@@ -19,6 +19,7 @@ export default function AuditLogs() {
       const res = await superAdminApi.auditLogs({ search: search.trim() || undefined });
       setLogs(res.data);
     } catch (err) {
+      console.error(err);
       setError('Failed to fetch audit logs.');
     } finally {
       setLoading(false);

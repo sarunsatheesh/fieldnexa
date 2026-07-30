@@ -3,6 +3,7 @@ from ..auth.utils import require_admin
 from ..database import get_db
 from ..tenant import get_company_id
 from ..utils.cloudinary_helper import upload_image_bytes
+from ..utils.upload_validation import read_valid_image
 from ..models.company import CompanyUpdate
 
 router = APIRouter(prefix="/companies", tags=["Companies"])
@@ -44,7 +45,7 @@ async def upload_company_logo(file: UploadFile = File(...), current_user: dict =
     if not company_id:
         raise HTTPException(status_code=400, detail="No active company context")
     
-    image_bytes = await file.read()
+    image_bytes = await read_valid_image(file)
     url = await upload_image_bytes(image_bytes, folder="fieldnexa/logos")
     await db.companies.update_one({"company_id": company_id}, {"$set": {"logo": url}})
     return {"logo": url}

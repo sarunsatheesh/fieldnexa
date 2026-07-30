@@ -1,12 +1,17 @@
 from fastapi import APIRouter, HTTPException, Depends
 from typing import List, Optional
 from ..models.user import UserCreate, UserUpdate, UserResponse
+from pydantic import BaseModel, Field
 from ..auth.utils import hash_password, require_admin, get_current_user
 from ..database import get_db
 from ..utils.id_generator import generate_user_id
 from ..utils.timezone import now_ist_str
 
 router = APIRouter(prefix="/users", tags=["Users"])
+
+
+class PasswordReset(BaseModel):
+    new_password: str = Field(..., min_length=8, max_length=128)
 
 
 from ..tenant import get_company_id
@@ -151,14 +156,11 @@ async def activate_user(user_id: str, _=Depends(require_admin)):
 
 
 @router.put("/{user_id}/reset-password")
-async def reset_password(user_id: str, body: dict, _=Depends(require_admin)):
-    new_password = body.get("new_password")
-    if not new_password or len(new_password) < 6:
-        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+async def reset_password(user_id: str, body: PasswordReset, _=Depends(require_admin)):
     db = get_db()
     result = await db.users.find_one_and_update(
         {"user_id": user_id},
-        {"$set": {"password_hash": hash_password(new_password)}},
+        {"$set": {"password_hash": hash_password(body.new_password)}},
         return_document=True
     )
     if not result:

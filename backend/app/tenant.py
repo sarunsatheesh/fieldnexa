@@ -49,9 +49,8 @@ class TenantCollection:
         if query is None:
             query = {}
         if isinstance(query, dict):
-            if "company_id" not in query:
-                # Merge company_id into the query filter
-                query = {"company_id": company_id, **query}
+            # The request tenant is authoritative; never trust a caller-supplied company_id.
+            query = {**query, "company_id": company_id}
         return query
 
     def _inject_doc(self, doc: Any) -> Any:
@@ -61,8 +60,7 @@ class TenantCollection:
         if not company_id:
             return doc
         if isinstance(doc, dict):
-            if "company_id" not in doc:
-                doc["company_id"] = company_id
+            doc = {**doc, "company_id": company_id}
         return doc
 
     async def find_one(self, query=None, *args, **kwargs):

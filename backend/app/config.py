@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "change-this-secret-key"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440  # 24 hours
+    ALLOWED_ORIGINS: str = ""
 
     CLOUDINARY_CLOUD_NAME: Optional[str] = None
     CLOUDINARY_API_KEY: Optional[str] = None
@@ -19,6 +20,19 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = "http://localhost:5173"
 
     model_config = SettingsConfigDict(env_file=".env", extra="allow", protected_namespaces=())
+
+    def allowed_origins(self) -> list[str]:
+        configured = [origin.strip().rstrip("/") for origin in self.ALLOWED_ORIGINS.split(",") if origin.strip()]
+        if configured:
+            return configured
+        if self.ENVIRONMENT == "production":
+            return [self.FRONTEND_URL.rstrip("/")]
+        return [
+            self.FRONTEND_URL.rstrip("/"),
+            "http://localhost:5173", "http://127.0.0.1:5173",
+            "http://localhost:5174", "http://localhost:5175", "http://localhost:8081",
+            "http://localhost:4174", "http://localhost:19006", "http://127.0.0.1:4174",
+        ]
 
 
 settings = Settings()

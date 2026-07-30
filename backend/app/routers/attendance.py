@@ -13,6 +13,7 @@ from ..database import get_db
 from ..utils.id_generator import generate_attendance_id, generate_allowance_id
 from ..utils.timezone import now_ist_str, today_ist_str
 from ..utils.cloudinary_helper import upload_image_bytes
+from ..utils.upload_validation import read_valid_image
 
 # Dynamically add staff_id property to CheckOutCreate to allow runtime access in check_out router
 CheckOutCreate.staff_id = property(
@@ -156,7 +157,9 @@ async def check_out(data: CheckOutCreate, current_user: dict = Depends(get_curre
 
 
 @router.get("/today/{staff_id}")
-async def get_today_attendance(staff_id: str, _=Depends(require_any)):
+async def get_today_attendance(staff_id: str, current_user: dict = Depends(get_current_user)):
+    if current_user["role"] == "technician" and staff_id != current_user.get("staff_id"):
+        raise HTTPException(status_code=403, detail="You can only view your own attendance")
     db = get_db()
     today = today_ist_str()
     att = await db.attendance.find_one({"staff_id": staff_id, "date": today})
@@ -347,12 +350,7 @@ async def upload_allowance_bill(
     if row.get("staff_id") != current_user.get("staff_id"):
         raise HTTPException(status_code=403, detail="Access denied")
 
-    image_bytes = await file.read()
-    if len(image_bytes) > 10 * 1024 * 1024:
-        raise HTTPException(
-            status_code=400,
-            detail="File too large. Maximum allowed size is 10MB."
-        )
+    image_bytes = await read_valid_image(file)
     url = await upload_image_bytes(image_bytes, folder="fieldnexa/allowances")
     await db.attendance_allowances.update_one(
         {"allowance_id": allowance_id},
@@ -365,15 +363,15 @@ async def upload_allowance_bill(
 async def upload_checkin_photo(
     attendance_id: str,
     file: UploadFile = File(...),
-    _=Depends(require_any)
+    current_user: dict = Depends(get_current_user)
 ):
     db = get_db()
-    image_bytes = await file.read()
-    if len(image_bytes) > 10 * 1024 * 1024:
-        raise HTTPException(
-            status_code=400,
-            detail="File too large. Maximum allowed size is 10MB."
-        )
+    attendance = await db.attendance.find_one({"attendance_id": attendance_id})
+    if not attendance:
+        raise HTTPException(status_code=404, detail="Attendance record not found")
+    if current_user["role"] == "technician" and attendance.get("staff_id") != current_user.get("staff_id"):
+        raise HTTPException(status_code=403, detail="You can only upload your own attendance photo")
+    image_bytes = await read_valid_image(file)
     url = await upload_image_bytes(image_bytes, folder="fieldnexa/attendance")
     await db.attendance.update_one(
         {"attendance_id": attendance_id},
@@ -386,15 +384,15 @@ async def upload_checkin_photo(
 async def upload_checkout_photo(
     attendance_id: str,
     file: UploadFile = File(...),
-    _=Depends(require_any)
+    current_user: dict = Depends(get_current_user)
 ):
     db = get_db()
-    image_bytes = await file.read()
-    if len(image_bytes) > 10 * 1024 * 1024:
-        raise HTTPException(
-            status_code=400,
-            detail="File too large. Maximum allowed size is 10MB."
-        )
+    attendance = await db.attendance.find_one({"attendance_id": attendance_id})
+    if not attendance:
+        raise HTTPException(status_code=404, detail="Attendance record not found")
+    if current_user["role"] == "technician" and attendance.get("staff_id") != current_user.get("staff_id"):
+        raise HTTPException(status_code=403, detail="You can only upload your own attendance photo")
+    image_bytes = await read_valid_image(file)
     url = await upload_image_bytes(image_bytes, folder="fieldnexa/attendance")
     await db.attendance.update_one(
         {"attendance_id": attendance_id},

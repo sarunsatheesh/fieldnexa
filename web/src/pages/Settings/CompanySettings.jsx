@@ -19,6 +19,7 @@ export default function CompanySettings() {
       const res = await companiesApi.getSettings();
       setCompany(res.data);
     } catch (err) {
+      console.error(err);
       setError('Failed to load company settings.');
     } finally {
       setLoading(false);
@@ -59,6 +60,7 @@ export default function CompanySettings() {
       setCompany(prev => ({ ...prev, logo: res.data.logo }));
       setSuccess('Logo uploaded successfully.');
     } catch (err) {
+      console.error(err);
       setError('Failed to upload logo.');
     } finally {
       setUploading(false);

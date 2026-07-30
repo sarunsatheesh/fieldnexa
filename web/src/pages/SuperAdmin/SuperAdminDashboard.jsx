@@ -48,6 +48,7 @@ export default function SuperAdminDashboard() {
       setMetrics(metricsRes.data);
       setCompanies(companiesRes.data);
     } catch (err) {
+      console.error(err);
       setError('Failed to fetch Super Admin data.');
     } finally {
       setLoading(false);
@@ -74,6 +75,7 @@ export default function SuperAdminDashboard() {
       setSuccess(`Company status updated successfully.`);
       await loadData();
     } catch (err) {
+      console.error(err);
       setError('Failed to update company status.');
     }
   };
@@ -101,6 +103,7 @@ export default function SuperAdminDashboard() {
       setEditingCompany(null);
       await loadData();
     } catch (err) {
+      console.error(err);
       setError('Failed to update subscription limits.');
     } finally {
       setSavingLimits(false);
@@ -132,6 +135,15 @@ export default function SuperAdminDashboard() {
     setStatusFilter(statusValue);
   };
 
+  if (loading) {
+    return (
+      <div className="loading-center">
+        <div className="spinner" />
+        <span>Loading dashboard...</span>
+      </div>
+    );
+  }
+
   return (
     <div className="animate-fade">
       <div className="page-header">
@@ -150,6 +162,7 @@ export default function SuperAdminDashboard() {
               try {
                 await superAdminApi.exportDownload('companies');
               } catch (err) {
+                console.error(err);
                 alert('Export failed. Please try again.');
               }
             }}
@@ -163,6 +176,7 @@ export default function SuperAdminDashboard() {
               try {
                 await superAdminApi.exportDownload('trials');
               } catch (err) {
+                console.error(err);
                 alert('Export failed. Please try again.');
               }
             }}
@@ -176,6 +190,7 @@ export default function SuperAdminDashboard() {
               try {
                 await superAdminApi.exportDownload('usage');
               } catch (err) {
+                console.error(err);
                 alert('Export failed. Please try again.');
               }
             }}

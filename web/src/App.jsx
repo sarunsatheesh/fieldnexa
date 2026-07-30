@@ -28,6 +28,8 @@ import StaffFormPage from './pages/Staff/StaffFormPage';
 import InventoryDashboard from './pages/Inventory/InventoryDashboard';
 import Reports from './pages/Reports/Reports';
 import Tasks from './pages/Tasks/Tasks';
+import PublicComplaintPage from './pages/PublicComplaintPage';
+import PublicTrackPage from './pages/PublicTrackPage';
 
 function AppRoutes() {
   const { user, loading, isSetup } = useAuth();
@@ -41,11 +43,27 @@ function AppRoutes() {
     );
   }
 
-  if (!isSetup) return <Routes><Route path="*" element={<Setup />} /></Routes>;
+  const publicRoutes = (
+    <>
+      <Route path="/complaint" element={<PublicComplaintPage />} />
+      <Route path="/track" element={<PublicTrackPage />} />
+      <Route path="/track/:job_id" element={<PublicTrackPage />} />
+    </>
+  );
+
+  if (!isSetup) {
+    return (
+      <Routes>
+        {publicRoutes}
+        <Route path="*" element={<Setup />} />
+      </Routes>
+    );
+  }
   
   if (!user) {
     return (
       <Routes>
+        {publicRoutes}
         <Route path="/register" element={<Register />} />
         <Route path="*" element={<Login />} />
       </Routes>
@@ -80,6 +98,7 @@ function AppRoutes() {
 
   return (
     <Routes>
+      {publicRoutes}
       <Route path="/" element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="jobs" element={<JobList />} />

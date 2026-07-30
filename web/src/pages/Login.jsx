@@ -29,10 +29,10 @@ export default function Login() {
       <div className="auth-card">
         <div className="auth-logo login-logo">
           <img className="auth-brand-logo" src={fieldNexaLogo} alt="FieldNexa" />
-          <h1>âš¡ FieldNexa</h1>
+          <h1>FieldNexa</h1>
           <p>Multi-Tenant Field Service Management</p>
         </div>
-        {error && <div className="toast toast-error" style={{ marginBottom: 16 }}>âš ï¸ {error}</div>}
+        {error && <div className="toast toast-error" style={{ marginBottom: 16 }}>{error}</div>}
         <form onSubmit={handleSubmit}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-4)' }}>
             <div className="form-group">

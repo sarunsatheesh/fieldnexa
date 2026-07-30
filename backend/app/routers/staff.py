@@ -9,6 +9,7 @@ from ..database import get_db
 from ..utils.id_generator import generate_staff_id, generate_user_id
 from ..utils.timezone import now_ist_str
 from ..utils.cloudinary_helper import upload_image_bytes
+from ..utils.upload_validation import read_valid_image
 
 router = APIRouter(prefix="/staff", tags=["Staff"])
 
@@ -164,12 +165,7 @@ async def upload_staff_photo(
     if not staff:
         raise HTTPException(status_code=404, detail="Staff not found")
 
-    image_bytes = await file.read()
-    if len(image_bytes) > 10 * 1024 * 1024:
-        raise HTTPException(
-            status_code=400,
-            detail="File too large. Maximum allowed size is 10MB."
-        )
+    image_bytes = await read_valid_image(file)
     url = await upload_image_bytes(image_bytes, folder="fieldnexa/staff")
     await db.staff.update_one({"staff_id": staff_id}, {"$set": {"photo_url": url}})
     return {"photo_url": url}
