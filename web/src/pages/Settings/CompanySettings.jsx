@@ -87,13 +87,13 @@ export default function CompanySettings() {
       {error && <div className="toast toast-error" style={{ marginBottom: 16 }}>⚠️ {error}</div>}
       {success && <div className="toast toast-success" style={{ marginBottom: 16 }}>✅ {success}</div>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 280px', gap: 20 }}>
+      <div className="settings-grid">
         <div className="card">
           <div className="card-header">
             <h3 className="card-title">Profile Information</h3>
           </div>
           <form onSubmit={handleUpdate}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-4)', padding: 16 }}>
+            <div className="form-grid" style={{ padding: 16 }}>
               <div className="form-group">
                 <label className="form-label">Company Name</label>
                 <input className="form-input" value={company?.company_name || ''}
@@ -105,20 +105,17 @@ export default function CompanySettings() {
                 <input className="form-input" value={company?.company_code || ''} disabled style={{ background: 'var(--color-surface-2)' }} />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-                <div className="form-group">
-                  <label className="form-label">Contact Email</label>
-                  <input className="form-input" type="email" value={company?.email || ''}
-                    onChange={e => setCompany({ ...company, email: e.target.value })} required />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Contact Phone</label>
-                  <input className="form-input" value={company?.phone || ''}
-                    onChange={e => setCompany({ ...company, phone: e.target.value })} required />
-                </div>
-              </div>
-
               <div className="form-group">
+                <label className="form-label">Contact Email</label>
+                <input className="form-input" type="email" value={company?.email || ''}
+                  onChange={e => setCompany({ ...company, email: e.target.value })} required />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Contact Phone</label>
+                <input className="form-input" value={company?.phone || ''}
+                  onChange={e => setCompany({ ...company, phone: e.target.value })} required />
+              </div>
+              <div className="form-group form-full">
                 <label className="form-label">Address</label>
                 <textarea className="form-input" rows={3} value={company?.address || ''}
                   onChange={e => setCompany({ ...company, address: e.target.value })} />

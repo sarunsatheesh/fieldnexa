@@ -16,7 +16,6 @@ import CustomerList from './pages/Customers/CustomerList';
 import CustomerDetail from './pages/Customers/CustomerDetail';
 import AttendanceReport from './pages/Attendance/AttendanceReport';
 import BillingList from './pages/Billing/BillingList';
-import UserManagement from './pages/Users/UserManagement';
 import LookupManager from './pages/Settings/LookupManager';
 import CompanySettings from './pages/Settings/CompanySettings';
 import SuperAdminDashboard from './pages/SuperAdmin/SuperAdminDashboard';
@@ -114,7 +113,7 @@ function AppRoutes() {
         <Route path="staff/new" element={<StaffFormPage />} />
         <Route path="staff/:staffId" element={<StaffFormPage />} />
         <Route path="tasks" element={<Tasks />} />
-        <Route path="users" element={<UserManagement />} />
+        <Route path="users" element={<Navigate to="/staff" replace />} />
         <Route path="settings" element={<LookupManager />} />
         <Route path="settings/company" element={<CompanySettings />} />
       </Route>

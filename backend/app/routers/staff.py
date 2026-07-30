@@ -53,6 +53,10 @@ async def list_staff(_=Depends(require_any)):
 @router.post("/", response_model=StaffResponse)
 async def create_staff(data: StaffCreate, _=Depends(require_admin)):
     db = get_db()
+    login_role = data.login_role or "technician"
+    allowed_login_roles = {"admin", "manager", "technician", "sales"}
+    if login_role not in allowed_login_roles:
+        raise HTTPException(status_code=400, detail="Invalid staff login role")
     
     if data.create_login:
         if not data.username or not data.password:
@@ -61,16 +65,17 @@ async def create_staff(data: StaffCreate, _=Depends(require_admin)):
         if existing_user:
             raise HTTPException(status_code=400, detail="Username already exists")
             
-        from ..tenant import get_company_id
-        company_id = get_company_id()
-        company = await db.companies.find_one({"company_id": company_id})
-        max_techs = company.get("max_technicians", 2) if company else 2
-        active_techs = await db.users.count_documents({"role": "technician", "status": "active"})
-        if active_techs >= max_techs:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Technician limit reached. Your subscription plan allows a maximum of {max_techs} technicians."
-            )
+        if login_role == "technician":
+            from ..tenant import get_company_id
+            company_id = get_company_id()
+            company = await db.companies.find_one({"company_id": company_id})
+            max_techs = company.get("max_technicians", 2) if company else 2
+            active_techs = await db.users.count_documents({"role": "technician", "status": "active"})
+            if active_techs >= max_techs:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Technician limit reached. Your subscription plan allows a maximum of {max_techs} technicians."
+                )
             
     staff_id = generate_staff_id()
     staff_doc = {
@@ -106,7 +111,7 @@ async def create_staff(data: StaffCreate, _=Depends(require_admin)):
             "user_id": generate_user_id(),
             "username": data.username,
             "password_hash": hash_password(data.password),
-            "role": "technician",
+            "role": login_role,
             "status": "active",
             "full_name": data.name,
             "phone": data.phone_number,

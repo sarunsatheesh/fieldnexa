@@ -27,6 +27,7 @@ class StaffCreate(BaseModel):
     create_login: bool = False
     username: Optional[str] = None
     password: Optional[str] = None
+    login_role: Optional[str] = "technician"
 
 
 class StaffUpdate(BaseModel):

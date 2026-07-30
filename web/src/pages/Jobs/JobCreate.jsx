@@ -75,7 +75,7 @@ export default function JobCreate() {
   };
 
   return (
-    <div className="animate-fade" style={{ maxWidth: 900 }}>
+    <div className="animate-fade">
       <div className="page-header">
         <div className="page-header-left">
           <button className="btn btn-secondary btn-sm" onClick={() => navigate('/jobs')} style={{ marginBottom: 8 }}>
@@ -89,8 +89,9 @@ export default function JobCreate() {
       {error && <div className="toast toast-error" style={{ marginBottom: 16 }}>⚠️ {error}</div>}
 
       <form onSubmit={handleSubmit}>
+        <div className="dense-two-column">
         {/* Customer Section */}
-        <div className="card" style={{ marginBottom: 16 }}>
+        <div className="card">
           <div className="card-header"><h3 className="card-title">👤 Customer Details</h3></div>
           <div className="form-grid">
             <datalist id="customer-names">
@@ -129,7 +130,7 @@ export default function JobCreate() {
         </div>
 
         {/* Job Section */}
-        <div className="card" style={{ marginBottom: 16 }}>
+        <div className="card">
           <div className="card-header"><h3 className="card-title">🔧 Job Details</h3></div>
           <div className="form-grid">
             <div className="form-group">
@@ -172,7 +173,7 @@ export default function JobCreate() {
         </div>
 
         {/* Photo */}
-        <div className="card" style={{ marginBottom: 20 }}>
+        <div className="card form-full">
           <div className="card-header"><h3 className="card-title">📷 Job Photo (optional)</h3></div>
           <div className="form-group">
             <input type="file" accept="image/*" className="form-input" onChange={e => setPhoto(e.target.files[0])} />
@@ -180,7 +181,9 @@ export default function JobCreate() {
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
+        </div>
+
+        <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', marginTop: 14 }}>
           <button className="btn btn-secondary" type="button" onClick={() => navigate('/jobs')}>Cancel</button>
           <button className="btn btn-primary" type="submit" disabled={loading}>
             {loading ? <><div className="spinner" style={{ width: 16, height: 16 }} />Creating...</> : '✅ Create Job'}

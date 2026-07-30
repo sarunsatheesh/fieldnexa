@@ -143,7 +143,7 @@ export default function Layout() {
                     <MdPeople className="nav-icon" /> Customers
                   </NavLink>
                   <NavLink to="/staff" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-                    <MdEngineering className="nav-icon" /> Staff
+                    <MdEngineering className="nav-icon" /> Staff & Logins
                   </NavLink>
                 </>
               )}
@@ -184,9 +184,6 @@ export default function Layout() {
               {isAdmin && (
                 <>
                   <div className="nav-section-title">Admin</div>
-                  <NavLink to="/users" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-                    <MdSupervisorAccount className="nav-icon" /> Users
-                  </NavLink>
                   <NavLink to="/settings/company" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
                     <MdSupervisorAccount className="nav-icon" /> Company Settings
                   </NavLink>

@@ -200,16 +200,16 @@ export default function UserManagement() {
       {/* Create User Modal */}
       {showModal && (
         <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <div className="modal" onClick={e => e.stopPropagation()}>
+          <div className="modal modal-lg" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">Add New User</h3>
               <button className="btn-icon" onClick={() => setShowModal(false)}>✕</button>
             </div>
             <div className="modal-body">
               {error && <div className="toast toast-error" style={{ marginBottom: 12 }}>⚠️ {error}</div>}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="compact-form-grid">
                 {[['Full Name', 'full_name', 'text', 'John Doe'], ['Username', 'username', 'text', 'john.doe'],
-                  ['Phone', 'phone', 'text', '+91 98765 43210'], ['Password', 'password', 'password', 'Min 6 chars']].map(([label, key, type, ph]) => (
+                  ['Phone', 'phone', 'text', '+91 98765 43210'], ['Password', 'password', 'password', 'Min 8 chars']].map(([label, key, type, ph]) => (
                   <div className="form-group" key={key}>
                     <label className="form-label">{label}</label>
                     <input className="form-input" type={type} placeholder={ph} value={form[key]}
@@ -223,7 +223,7 @@ export default function UserManagement() {
                   </select>
                 </div>
                 {form.role === 'technician' && (
-                  <div className="form-group">
+                  <div className="form-group form-full">
                     <label className="form-label">Link to Staff Record (optional)</label>
                     <select className="form-select" value={form.staff_id} onChange={e => setForm(f => ({ ...f, staff_id: e.target.value }))}>
                       <option value="">None</option>

@@ -9,7 +9,7 @@ const EMPTY_FORM = {
   salary_type: 'monthly', monthly_salary: 0, daily_wage: 0, overtime_rate_per_hour: 0, allowance: 0, deduction: 0,
   bank_account_holder: '', bank_account_number: '', bank_ifsc: '', pan_number: '', aadhaar_number: '',
   photo_url: '',
-  create_login: false, username: '', password: ''
+  create_login: false, username: '', password: '', login_role: 'technician'
 };
 
 export default function StaffFormPage() {
@@ -90,7 +90,7 @@ export default function StaffFormPage() {
   if (loading) return <div className="loading-center"><div className="spinner" /></div>;
 
   return (
-    <div className="animate-fade" style={{ maxWidth: 980 }}>
+    <div className="animate-fade">
       <button className="btn btn-secondary btn-sm" onClick={() => navigate('/staff')} style={{ marginBottom: 16 }}>
         <MdArrowBack /> Back to Staff
       </button>
@@ -226,11 +226,11 @@ export default function StaffFormPage() {
 
       {isNew && (
         <div className="card" style={{ marginTop: 12 }}>
-          <h3 className="card-title" style={{ marginBottom: 12 }}>Mobile Login</h3>
+          <h3 className="card-title" style={{ marginBottom: 12 }}>Login Access</h3>
           <div className="form-group" style={{ marginBottom: 12 }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600 }}>
               <input type="checkbox" checked={form.create_login || false} onChange={e => setForm(f => ({ ...f, create_login: e.target.checked }))} />
-              <span>Create Mobile Login Credentials</span>
+              <span>Create login credentials for this staff member</span>
             </label>
           </div>
           {form.create_login && (
@@ -240,8 +240,17 @@ export default function StaffFormPage() {
                 <input className="form-input" value={form.username || ''} onChange={e => setForm(f => ({ ...f, username: e.target.value.toLowerCase().replace(/\s/g, '') }))} />
               </div>
               <div className="form-group">
+                <label className="form-label">Login Role</label>
+                <select className="form-select" value={form.login_role || 'technician'} onChange={e => setForm(f => ({ ...f, login_role: e.target.value }))}>
+                  <option value="technician">Technician</option>
+                  <option value="manager">Manager</option>
+                  <option value="sales">Sales</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+              <div className="form-group">
                 <label className="form-label">Password</label>
-                <input className="form-input" value={form.password || ''} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} />
+                <input className="form-input" type="password" minLength={8} value={form.password || ''} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} placeholder="Minimum 8 characters" />
               </div>
             </div>
           )}

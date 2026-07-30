@@ -63,9 +63,9 @@ export default function AddCompany() {
 
       {error && <div className="toast toast-error" style={{ marginBottom: 16 }}>{error}</div>}
 
-      <div className="card" style={{ padding: 24, maxWidth: 900 }}>
+      <div className="card">
         <form onSubmit={handleSubmit}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
+          <div className="form-grid">
             <div className="form-group">
               <label className="form-label">Company Name</label>
               <input
@@ -156,7 +156,7 @@ export default function AddCompany() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 24 }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
             <button className="btn btn-secondary" type="button" onClick={() => navigate('/')}>
               Cancel
             </button>
