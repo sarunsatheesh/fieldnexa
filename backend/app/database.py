@@ -1,5 +1,6 @@
 from motor.motor_asyncio import AsyncIOMotorClient
 from pathlib import Path
+import certifi
 from .config import settings
 from .mock_database import create_mock_database
 from .tenant import TenantDatabase
@@ -20,6 +21,7 @@ async def connect_db():
             serverSelectionTimeoutMS=5000,
             connectTimeoutMS=5000,
             socketTimeoutMS=5000,
+            tlsCAFile=certifi.where(),
         )
         await mongo_client.admin.command("ping")
 
