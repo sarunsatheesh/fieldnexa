@@ -8,8 +8,15 @@ from ..utils.timezone import now_ist_str, today_ist_str
 from ..utils.notifications import notify_roles
 from ..utils.cloudinary_helper import upload_image_bytes
 from ..utils.upload_validation import read_valid_image
+from ..utils.field_crypto import decrypt_fields, encrypt_fields, hash_lookup
 
 router = APIRouter(prefix="/public", tags=["Public Portal"])
+
+CUSTOMER_ENCRYPTED_FIELDS = {
+    "customer_name", "phone_number", "alternative_phone_number",
+    "location", "map_location", "customer_key",
+}
+STAFF_ENCRYPTED_FIELDS = {"name", "phone_number", "email_id", "address"}
 
 
 class PublicComplaintCreate(BaseModel):
@@ -49,7 +56,9 @@ async def lookup_customer(data: CustomerLookupRequest):
     db = get_db()
     company = await resolve_public_company(db, data.company_code)
     company_id = company["company_id"]
-    customer = await db.customers.find_one({"phone_number": phone, "company_id": company_id})
+    customer = await db.customers.find_one({"phone_lookup_hash": hash_lookup(phone), "company_id": company_id})
+    if not customer:
+        customer = await db.customers.find_one({"phone_number": phone, "company_id": company_id})
     if not customer:
         # Search by key
         key = make_customer_key(phone, "")
@@ -57,6 +66,7 @@ async def lookup_customer(data: CustomerLookupRequest):
 
     if not customer:
         return {"found": False}
+    customer = decrypt_fields(customer, CUSTOMER_ENCRYPTED_FIELDS)
 
     # Mask name for privacy
     raw_name = customer.get("customer_name") or ""
@@ -93,9 +103,12 @@ async def register_public_complaint(data: PublicComplaintCreate):
     company = await resolve_public_company(db, data.company_code)
     company_id = company["company_id"]
     customer_key = make_customer_key(phone, name)
-    customer = await db.customers.find_one({"phone_number": phone, "company_id": company_id})
+    customer = await db.customers.find_one({"phone_lookup_hash": hash_lookup(phone), "company_id": company_id})
+    if not customer:
+        customer = await db.customers.find_one({"phone_number": phone, "company_id": company_id})
 
     if customer:
+        customer = decrypt_fields(customer, CUSTOMER_ENCRYPTED_FIELDS)
         customer_id = customer["customer_id"]
         customer_updates = {"latest_request_date": today_ist_str()}
         if data.location:
@@ -104,8 +117,9 @@ async def register_public_complaint(data: PublicComplaintCreate):
             customer_updates["map_location"] = data.map_location
         if data.site_type:
             customer_updates["site_type"] = data.site_type
+        customer_updates = encrypt_fields(customer_updates, CUSTOMER_ENCRYPTED_FIELDS)
         await db.customers.update_one(
-            {"_id": customer["_id"]},
+            {"customer_id": customer_id},
             {"$set": customer_updates, "$inc": {"total_jobs": 1}}
         )
     else:
@@ -121,9 +135,11 @@ async def register_public_complaint(data: PublicComplaintCreate):
             "latest_request_date": today_ist_str(),
             "total_jobs": 1,
             "customer_key": customer_key,
+            "phone_lookup_hash": hash_lookup(phone),
+            "customer_key_lookup_hash": hash_lookup(customer_key),
             "company_id": company_id,
         }
-        await db.customers.insert_one(customer_doc)
+        await db.customers.insert_one(encrypt_fields(customer_doc, CUSTOMER_ENCRYPTED_FIELDS))
 
     # Generate sequential Job ID for today
     seq = await get_sequence_for_today(db)
@@ -206,6 +222,7 @@ async def track_public_job(job_id: str):
     if not staff_name and job.get("assigned_staff_id"):
         s = await db.staff.find_one({"staff_id": job.get("assigned_staff_id")})
         if s:
+            s = decrypt_fields(s, STAFF_ENCRYPTED_FIELDS)
             staff_name = s.get("full_name") or s.get("name")
 
     return {

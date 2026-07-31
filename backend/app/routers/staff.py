@@ -10,11 +10,20 @@ from ..utils.id_generator import generate_staff_id, generate_user_id
 from ..utils.timezone import now_ist_str
 from ..utils.cloudinary_helper import upload_image_bytes
 from ..utils.upload_validation import read_valid_image
+from ..utils.field_crypto import decrypt_fields, encrypt_fields
 
 router = APIRouter(prefix="/staff", tags=["Staff"])
 
+STAFF_ENCRYPTED_FIELDS = {
+    "name", "phone_number", "dob", "email_id", "address",
+    "emergency_contact_name", "emergency_contact_phone",
+    "bank_account_holder", "bank_account_number", "bank_ifsc",
+    "pan_number", "aadhaar_number",
+}
+
 
 def _format_staff(s: dict) -> dict:
+    s = decrypt_fields(s, STAFF_ENCRYPTED_FIELDS)
     return {
         "staff_id": s["staff_id"],
         "name": s["name"],
@@ -104,7 +113,7 @@ async def create_staff(data: StaffCreate, _=Depends(require_admin)):
         "is_active": True,
         "created_at": now_ist_str(),
     }
-    await db.staff.insert_one(staff_doc)
+    await db.staff.insert_one(encrypt_fields(staff_doc, STAFF_ENCRYPTED_FIELDS))
     
     if data.create_login:
         user_doc = {
@@ -136,6 +145,7 @@ async def get_staff(staff_id: str, _=Depends(require_any)):
 async def update_staff(staff_id: str, data: StaffUpdate, _=Depends(require_admin)):
     db = get_db()
     update_data = {k: v for k, v in data.model_dump().items() if v is not None}
+    update_data = encrypt_fields(update_data, STAFF_ENCRYPTED_FIELDS)
     result = await db.staff.find_one_and_update(
         {"staff_id": staff_id},
         {"$set": update_data},

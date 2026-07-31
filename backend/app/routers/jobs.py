@@ -8,8 +8,15 @@ from ..utils.timezone import now_ist_str, today_ist_str
 from ..utils.cloudinary_helper import upload_image_bytes
 from ..utils.upload_validation import read_valid_image
 from ..utils.notifications import notify_roles, notify_users
+from ..utils.field_crypto import decrypt_fields, encrypt_fields, hash_lookup
 
 router = APIRouter(prefix="/jobs", tags=["Jobs"])
+
+CUSTOMER_ENCRYPTED_FIELDS = {
+    "customer_name", "phone_number", "alternative_phone_number",
+    "location", "map_location", "customer_key",
+}
+STAFF_ENCRYPTED_FIELDS = {"name", "phone_number", "email_id", "address"}
 
 
 def _format_job(j: dict, staff_name: str = None) -> dict:
@@ -150,9 +157,12 @@ async def create_job(data: JobCreate, current_user: dict = Depends(require_admin
 
     # Dedup customer
     customer_key = make_customer_key(data.phone_number, data.customer_name)
-    customer = await db.customers.find_one({"customer_key": customer_key})
+    customer = await db.customers.find_one({"customer_key_lookup_hash": hash_lookup(customer_key)})
+    if not customer:
+        customer = await db.customers.find_one({"customer_key": customer_key})
 
     if customer:
+        customer = decrypt_fields(customer, CUSTOMER_ENCRYPTED_FIELDS)
         customer_id = customer["customer_id"]
         location = data.location or customer.get("location")
         map_location = data.map_location or customer.get("map_location")
@@ -164,9 +174,10 @@ async def create_job(data: JobCreate, current_user: dict = Depends(require_admin
             customer_updates["map_location"] = data.map_location
         if data.site_type is not None:
             customer_updates["site_type"] = data.site_type
+        customer_updates = encrypt_fields(customer_updates, CUSTOMER_ENCRYPTED_FIELDS)
         # Update customer stats
         await db.customers.update_one(
-            {"customer_key": customer_key},
+            {"customer_id": customer_id},
             {"$set": customer_updates, "$inc": {"total_jobs": 1}}
         )
     else:
@@ -185,14 +196,17 @@ async def create_job(data: JobCreate, current_user: dict = Depends(require_admin
             "latest_request_date": today_ist_str(),
             "total_jobs": 1,
             "customer_key": customer_key,
+            "phone_lookup_hash": hash_lookup(data.phone_number),
+            "customer_key_lookup_hash": hash_lookup(customer_key),
         }
-        await db.customers.insert_one(customer_doc)
+        await db.customers.insert_one(encrypt_fields(customer_doc, CUSTOMER_ENCRYPTED_FIELDS))
 
     # Get staff name
     staff_name = None
     if data.assigned_staff_id:
         staff = await db.staff.find_one({"staff_id": data.assigned_staff_id})
         if staff:
+            staff = decrypt_fields(staff, STAFF_ENCRYPTED_FIELDS)
             staff_name = staff["name"]
 
     # Generate Job ID
@@ -274,6 +288,7 @@ async def update_job(job_id: str, data: JobUpdate, current_user: dict = Depends(
         if "assigned_staff_id" in update_data:
             staff = await db.staff.find_one({"staff_id": update_data["assigned_staff_id"]})
             if staff:
+                staff = decrypt_fields(staff, STAFF_ENCRYPTED_FIELDS)
                 update_data["assigned_staff_name"] = staff["name"]
 
     result = await db.jobs.find_one_and_update(
@@ -304,12 +319,14 @@ async def accept_customer_request(job_id: str, data: JobAcceptRequest, _=Depends
     staff = await db.staff.find_one({"staff_id": data.assigned_staff_id, "is_active": True})
     if not staff:
         raise HTTPException(status_code=400, detail="Assigned technician not found")
+    staff = decrypt_fields(staff, STAFF_ENCRYPTED_FIELDS)
 
     additional_staff_names = []
     additional_staff_ids = data.additional_staff_ids or []
     for staff_id in additional_staff_ids:
         additional_staff = await db.staff.find_one({"staff_id": staff_id, "is_active": True})
         if additional_staff:
+            additional_staff = decrypt_fields(additional_staff, STAFF_ENCRYPTED_FIELDS)
             additional_staff_names.append(additional_staff.get("full_name") or additional_staff.get("name") or "")
 
     assigned_staff_name = staff.get("full_name") or staff.get("name") or ""

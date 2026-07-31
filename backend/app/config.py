@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     DATABASE_NAME: str = "fieldnexa_db"
 
     SECRET_KEY: str = "change-this-secret-key"
+    ENCRYPTION_KEY: Optional[str] = None
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440  # 24 hours
     ALLOWED_ORIGINS: str = ""

@@ -4,6 +4,7 @@ import certifi
 from .config import settings
 from .mock_database import create_mock_database
 from .tenant import TenantDatabase
+from .utils.encryption_migration import migrate_sensitive_fields
 
 client: AsyncIOMotorClient = None
 db = None
@@ -28,6 +29,7 @@ async def connect_db():
         client = mongo_client
         db = client[settings.DATABASE_NAME]
         await create_indexes()
+        await migrate_sensitive_fields(db)
         db_mode = "mongo"
         print(f"[OK] Connected to MongoDB: {settings.DATABASE_NAME}")
     except Exception as exc:
@@ -58,7 +60,8 @@ async def create_indexes():
     # Staff
     await db.staff.create_index("phone_number")
     # Customers
-    await db.customers.create_index("phone_number")
+    await db.customers.create_index("phone_lookup_hash")
+    await db.customers.create_index("customer_key_lookup_hash")
     await db.customers.create_index("customer_key", unique=True)
     # Jobs
     await db.jobs.create_index("job_id", unique=True)
