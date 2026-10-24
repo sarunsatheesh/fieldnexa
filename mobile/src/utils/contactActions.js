@@ -20,6 +20,31 @@ export async function callPhone(phoneNumber) {
   await Linking.openURL(url);
 }
 
+export async function openWhatsApp(phoneNumber, message = '') {
+  const phone = cleanPhone(phoneNumber).replace(/^\+/, '');
+  if (!phone) {
+    Alert.alert('WhatsApp unavailable', 'No phone number is saved for this customer.');
+    return;
+  }
+
+  const encodedMessage = encodeURIComponent(message || 'Hello from FieldNexa');
+  const urls = [
+    `whatsapp://send?phone=${phone}&text=${encodedMessage}`,
+    `https://wa.me/${phone}?text=${encodedMessage}`,
+  ];
+
+  for (const url of urls) {
+    try {
+      await Linking.openURL(url);
+      return;
+    } catch (error) {
+      console.warn('WhatsApp open failed', url, error);
+    }
+  }
+
+  Alert.alert('Cannot open WhatsApp', 'WhatsApp is not available on this device.');
+}
+
 function extractCoordinates(value) {
   const text = String(value || '').trim();
   const match = text.match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);

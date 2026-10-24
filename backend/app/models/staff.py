@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 from typing import Optional
 
 
@@ -26,11 +26,12 @@ class StaffCreate(BaseModel):
     photo_url: Optional[str] = None
     create_login: bool = False
     username: Optional[str] = None
-    password: Optional[str] = None
-    login_role: Optional[str] = "technician"
+    password: Optional[str] = Field(default=None, min_length=12)
+    user_role: Optional[str] = Field("technician", validation_alias=AliasChoices("user_role", "login_role"))
 
 
 class StaffUpdate(BaseModel):
+    staff_id: Optional[str] = None
     name: Optional[str] = None
     phone_number: Optional[str] = None
     skill: Optional[str] = None
@@ -53,6 +54,10 @@ class StaffUpdate(BaseModel):
     aadhaar_number: Optional[str] = None
     photo_url: Optional[str] = None
     is_active: Optional[bool] = None
+    create_login: Optional[bool] = None
+    username: Optional[str] = None
+    password: Optional[str] = Field(default=None, min_length=12)
+    user_role: Optional[str] = None
 
 
 class StaffResponse(BaseModel):
@@ -79,4 +84,7 @@ class StaffResponse(BaseModel):
     aadhaar_number: Optional[str] = None
     photo_url: Optional[str] = None
     is_active: bool = True
+    has_login: bool = False
+    username: Optional[str] = None
+    user_role: Optional[str] = None
     created_at: str

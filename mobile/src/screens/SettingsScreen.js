@@ -1,9 +1,14 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, TextInput, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, TextInput, Platform, Switch, Linking } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useAuth } from '../context/AuthContext';
-import { colors, spacing, radius } from '../theme';
+import { useTheme, spacing, radius } from '../theme';
 import { leavesApi } from '../api';
+import storage from '../utils/storage';
+import { subscribe } from '../utils/appEvents';
+import { configurePhoneNotifications, NOTIFICATION_STATUS_KEY } from '../utils/phoneNotifications';
+import Icon from '@expo/vector-icons/MaterialIcons';
+import Constants from 'expo-constants';
 
 function toYmd(date) {
   const y = date.getFullYear();
@@ -35,12 +40,19 @@ function normalizeDateInput(value) {
 
 export default function SettingsScreen() {
   const { user, logout } = useAuth();
+  const { colors, themeMode, setThemeMode } = useTheme();
+  const styles = React.useMemo(() => createStyles(colors), [colors]);
   const [leaveForm, setLeaveForm] = React.useState({ leave_type: 'casual', from_date: '', to_date: '', reason: '' });
   const [leaveTypeOpen, setLeaveTypeOpen] = React.useState(false);
   const [showFromPicker, setShowFromPicker] = React.useState(false);
   const [showToPicker, setShowToPicker] = React.useState(false);
   const [myLeaves, setMyLeaves] = React.useState([]);
   const [savingLeave, setSavingLeave] = React.useState(false);
+  const [notificationStatus, setNotificationStatus] = React.useState('Checking phone notifications...');
+  React.useEffect(() => {
+    storage.getItem(NOTIFICATION_STATUS_KEY).then(value => { if (value) setNotificationStatus(value); });
+    return subscribe('notificationStatus', setNotificationStatus);
+  }, []);
   const leaveTypeOptions = React.useMemo(() => ([
     { value: 'casual', label: 'Casual' },
     { value: 'sick', label: 'Sick' },
@@ -101,7 +113,7 @@ export default function SettingsScreen() {
   };
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Settings</Text>
       </View>
@@ -120,9 +132,38 @@ export default function SettingsScreen() {
 
       <Text style={styles.sectionTitle}>Account Actions</Text>
       <View style={styles.card}>
+        <View style={styles.settingHeading}><Icon name="notifications-active" size={24} color={colors.accent} /><Text style={styles.actionBtnTextNeutral}>Phone Notifications</Text></View>
+        <Text style={styles.detail}>{notificationStatus}</Text>
+        <TouchableOpacity style={styles.themeSystemBtn} onPress={() => configurePhoneNotifications().catch(() => Alert.alert('Notification setup failed', 'Please check your connection.'))}>
+          <Text style={styles.themeSystemText}>Retry Notification Setup</Text>
+        </TouchableOpacity>
+        {Platform.OS !== 'web' && <TouchableOpacity style={styles.themeSystemBtn} onPress={() => Linking.openSettings()}><Text style={styles.themeSystemText}>Open Phone Settings</Text></TouchableOpacity>}
+      </View>
+      <View style={styles.card}>
+        <View style={styles.themeRow}>
+          <View style={styles.themeTextWrap}>
+            <Text style={styles.actionBtnTextNeutral}>Dark Theme</Text>
+            <Text style={styles.detail}>Use dark colors for the app shell and screens.</Text>
+          </View>
+          <Switch
+            value={themeMode === 'dark'}
+            onValueChange={(enabled) => setThemeMode(enabled ? 'dark' : 'light')}
+            trackColor={{ false: colors.border, true: colors.accentDim }}
+            thumbColor={themeMode === 'dark' ? colors.accent : colors.textMuted}
+          />
+        </View>
+        <TouchableOpacity
+          style={styles.themeSystemBtn}
+          activeOpacity={0.75}
+          onPress={() => setThemeMode(themeMode === 'system' ? 'light' : 'system')}
+        >
+          <Text style={styles.themeSystemText}>
+            {themeMode === 'system' ? 'Using System Theme' : 'Use System Theme'}
+          </Text>
+        </TouchableOpacity>
         <TouchableOpacity style={styles.actionBtn} onPress={handleLogout} activeOpacity={0.7}>
           <Text style={styles.actionBtnText}>Logout</Text>
-          <Text style={styles.actionIcon}>🚪</Text>
+          <Icon name="logout" size={22} color={colors.danger} />
         </TouchableOpacity>
       </View>
 
@@ -245,9 +286,8 @@ export default function SettingsScreen() {
               value={leaveForm.reason}
               onChangeText={(v) => setLeaveForm((p) => ({ ...p, reason: v }))}
             />
-            <TouchableOpacity style={styles.actionBtn} onPress={applyLeave} activeOpacity={0.75}>
-              <Text style={[styles.actionBtnText, { color: colors.accent }]}>{savingLeave ? 'Submitting...' : 'Apply Leave'}</Text>
-              <Text style={styles.actionIcon}>📝</Text>
+            <TouchableOpacity style={styles.applyBtn} onPress={applyLeave} disabled={savingLeave} activeOpacity={0.75}>
+              <Icon name="event-available" size={22} color="#fff" /><Text style={[styles.actionBtnText, { color: '#fff' }]}>{savingLeave ? 'Submitting...' : 'Apply Leave'}</Text>
             </TouchableOpacity>
           </View>
 
@@ -269,13 +309,15 @@ export default function SettingsScreen() {
         </>
       )}
 
-      <Text style={styles.versionText}>FieldNexa FSM Mobile v1.0.0</Text>
+      <Text style={styles.versionText}>FieldNexa FSM Mobile v{Constants.expoConfig?.version || '1.0.14'}</Text>
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
+  settingHeading: { flexDirection: 'row', gap: 12, alignItems: 'center', marginBottom: 12 },
+  applyBtn: { minHeight: 52, backgroundColor: colors.accent, borderRadius: radius.md, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, marginTop: 8 },
   header: { padding: spacing.xl, paddingBottom: spacing.md },
   headerTitle: { fontSize: 24, fontWeight: '800', color: colors.text },
   profileCard: {
@@ -291,17 +333,37 @@ const styles = StyleSheet.create({
   avatarText: { fontSize: 24, fontWeight: '800', color: colors.accent },
   profileInfo: { flex: 1 },
   name: { fontSize: 18, fontWeight: '700', color: colors.text, marginBottom: 4 },
-  role: { fontSize: 12, fontWeight: '800', color: colors.accent, marginBottom: 4, letterSpacing: 1 },
+  role: { fontSize: 12, fontWeight: '800', color: colors.accent, marginBottom: 4, letterSpacing: 0 },
   detail: { fontSize: 13, color: colors.textSecondary },
-  sectionTitle: { fontSize: 12, fontWeight: '700', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 1, paddingHorizontal: spacing.xl, marginBottom: spacing.sm },
+  sectionTitle: { fontSize: 12, fontWeight: '700', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0, paddingHorizontal: spacing.base, marginBottom: spacing.sm },
   card: {
     backgroundColor: colors.surface, marginHorizontal: spacing.base,
     borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border,
     overflow: 'hidden',
+    padding: spacing.base,
+    marginBottom: spacing.lg,
   },
   actionBtn: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: spacing.base },
   actionBtnText: { color: colors.danger, fontSize: 15, fontWeight: '600' },
+  actionBtnTextNeutral: { color: colors.text, fontSize: 15, fontWeight: '700' },
   actionIcon: { fontSize: 16 },
+  themeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: spacing.base,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    gap: spacing.md,
+  },
+  themeTextWrap: { flex: 1 },
+  themeSystemBtn: {
+    paddingHorizontal: spacing.base,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  themeSystemText: { color: colors.accent, fontSize: 13, fontWeight: '700' },
   input: {
     backgroundColor: colors.surface2,
     color: colors.text,
@@ -321,7 +383,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   dropdownTrigger: {
-    minHeight: 42,
+    minHeight: 48,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',

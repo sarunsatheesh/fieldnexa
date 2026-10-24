@@ -23,7 +23,7 @@ api.interceptors.response.use(
     if (error.response?.status === 401) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
-      window.location.replace(`${window.location.origin}${window.location.pathname}#/`);
+      window.dispatchEvent(new Event('auth:unauthorized'));
     }
     return Promise.reject(error);
   }
@@ -41,6 +41,8 @@ export const authApi = {
 
 // Users
 export const usersApi = {
+  auditLogs: () => api.get('/users/audit-logs'),
+  revokeSessions: id => api.post(`/users/${id}/revoke-sessions`),
   list: () => api.get('/users/'),
   create: (data) => api.post('/users/', data),
   update: (id, data) => api.put(`/users/${id}`, data),
@@ -68,8 +70,19 @@ export const staffApi = {
 // Customers
 export const customersApi = {
   list: (params) => api.get('/customers/', { params }),
+  listAll: async (params = {}) => {
+    const customers = [];
+    const limit = 200;
+    for (let skip = 0; ; skip += limit) {
+      const response = await api.get('/customers/', { params: { ...params, skip, limit } });
+      const page = response.data || [];
+      customers.push(...page);
+      if (page.length < limit) return { data: customers };
+    }
+  },
   get: (id) => api.get(`/customers/${id}`),
   getJobs: (id) => api.get(`/customers/${id}/jobs`),
+  getWarranty: (id) => api.get(`/customers/${id}/warranty`),
   update: (id, data) => api.put(`/customers/${id}`, data),
   create: (data) => api.post('/customers/', data),
   delete: (id) => api.delete(`/customers/${id}`),
@@ -77,13 +90,17 @@ export const customersApi = {
 
 // Jobs
 export const jobsApi = {
+  items: (id) => api.get(`/jobs/${id}/items`),
+  editItems: (id, data) => api.put(`/jobs/${id}/items`, data),
   list: (params) => api.get('/jobs/', { params }),
   get: (id) => api.get(`/jobs/${id}`),
+  customerHistory: (id) => api.get(`/jobs/${id}/customer-history`),
   create: (data) => api.post('/jobs/', data),
   update: (id, data) => api.put(`/jobs/${id}`, data),
   acceptRequest: (id, data) => api.patch(`/jobs/${id}/accept`, data),
   rejectRequest: (id, data) => api.patch(`/jobs/${id}/reject`, data),
   delete: (id) => api.delete(`/jobs/${id}`),
+  feedbackLink: (id) => api.post(`/jobs/${id}/feedback-link`),
   uploadPhoto: (id, file) => {
     const form = new FormData();
     form.append('file', file);
@@ -95,6 +112,9 @@ export const jobsApi = {
 export const updatesApi = {
   getJobUpdates: (jobId) => api.get(`/updates/job/${jobId}`),
   create: (data) => api.post('/updates/', data),
+  learningLog: (params) => api.get('/updates/learning-log', { params }),
+  createLearning: (data) => api.post('/updates/learning-log', data),
+  reviewDoubt: (updateId, data) => api.patch(`/updates/${updateId}/doubt-review`, data),
   verifyManualInventory: (updateId, manualItemId, data) =>
     api.patch(`/updates/${updateId}/manual-inventory/${manualItemId}/verify`, data),
 };
@@ -106,6 +126,7 @@ export const billingApi = {
   create: (data) => api.post('/billing/', data),
   update: (id, data) => api.put(`/billing/${id}`, data),
   monthlySummary: () => api.get('/billing/summary/monthly'),
+  invoicePdf: (jobId) => api.get(`/billing/job/${jobId}/invoice.pdf`, { responseType: 'blob' }),
 };
 
 // Attendance
@@ -144,6 +165,7 @@ export const dashboardApi = {
   fieldStaffStatus: () => api.get('/dashboard/field-staff-status'),
   technicianPerformanceReport: (params) => api.get('/dashboard/technician-performance-report', { params }),
   technicianPerformanceDeepDive: (params) => api.get('/dashboard/technician-performance-deep-dive', { params }),
+  serviceQualityReport: (params) => api.get('/dashboard/service-quality-report', { params }),
 };
 
 // Export
@@ -157,23 +179,28 @@ export const exportApi = {
 
 // Inventory
 export const inventoryApi = {
+  priceHistory: barcode => api.get(`/inventory/${encodeURIComponent(barcode)}/price-history`),
   list: () => api.get('/inventory/'),
-  get: (barcode) => api.get(`/inventory/${barcode}`),
+  get: (barcode) => api.get(`/inventory/${encodeURIComponent(barcode)}`),
   summary: () => api.get('/inventory/summary'),
   transactions: (limit=100) => api.get('/inventory/transactions', { params: { limit } }),
   create: (data) => api.post('/inventory/', data),
-  update: (barcode, data) => api.put(`/inventory/${barcode}`, data),
-  adjust: (barcode, data) => api.post(`/inventory/${barcode}/adjust`, data),
+  update: (barcode, data) => api.put(`/inventory/${encodeURIComponent(barcode)}`, data),
+  adjust: (barcode, data) => api.post(`/inventory/${encodeURIComponent(barcode)}/adjust`, data),
   bulkUpload: (items) => api.post('/inventory/bulk', items),
-  deactivate: (barcode) => api.delete(`/inventory/${barcode}`),
+  importCsv: file => { const data = new FormData(); data.append('file', file); return api.post('/inventory/import-csv', data); },
+  deactivate: (barcode) => api.delete(`/inventory/${encodeURIComponent(barcode)}`),
   stockSummary: () => api.get('/inventory/reports/stock-summary'),
   soldDetails: () => api.get('/inventory/reports/sold-details'),
 };
 
 export const notificationsApi = {
-  list: (limit = 30) => api.get('/notifications/', { params: { limit } }),
+  list: (limit = 30, skip = 0) => api.get('/notifications/', { params: { limit, skip } }),
   unreadCount: () => api.get('/notifications/unread-count'),
-  markRead: (id) => api.patch(`/notifications/${id}/read`),
+  markRead: (id) => api.patch(`/notifications/${encodeURIComponent(id)}/read`),
+  markUnread: id => api.patch(`/notifications/${encodeURIComponent(id)}/unread`),
+  markAllRead: () => api.patch('/notifications/read-all'),
+  clearSelected: ids => api.post('/notifications/clear-selected', { notification_ids: ids }),
   clear: () => api.delete('/notifications/clear'),
 };
 
@@ -201,7 +228,9 @@ export const publicApi = {
     form.append('file', file);
     return api.post('/public/complaints/photo', form, { headers: { 'Content-Type': 'multipart/form-data' } });
   },
-  track: (jobId) => api.get(`/public/track/${jobId}`),
+  track: (jobId, phoneNumber) => api.get(`/public/track/${encodeURIComponent(jobId)}`, { params: { phone_number: phoneNumber } }),
+  feedback: (jobId, token) => api.get(`/public/feedback/${encodeURIComponent(jobId)}`, { params: { token } }),
+  submitFeedback: (jobId, data) => api.post(`/public/feedback/${encodeURIComponent(jobId)}`, data),
 };
 
 export const companiesApi = {
@@ -242,6 +271,25 @@ export const superAdminApi = {
     a.remove();
     window.URL.revokeObjectURL(url);
   },
+};
+
+export const quotationsApi = {
+  followup: (id, data) => api.put(`/quotations/${id}/customer-followup`, data),
+  customerHistory: id => api.get(`/quotations/customer/${id}/history`),
+  moveToCustomer: id => api.post(`/quotations/${id}/move-to-customer`),
+  list: () => api.get('/quotations/'),
+  create: data => api.post('/quotations/', data),
+  update: (id, data, revision) => api.put(`/quotations/${id}`, data, { params: { revision } }),
+  pdf: id => api.get(`/quotations/${id}/quotation.pdf`, { responseType: 'blob' }),
+  share: id => api.post(`/quotations/${id}/share-link`),
+};
+
+export const amcApi = {
+  list: id => api.get(`/customers/${id}/amc`),
+  create: (id, data) => api.post(`/customers/${id}/amc`, data),
+  cancel: (id, contract) => api.patch(`/customers/${id}/amc/${contract}/cancel`),
+  job: id => api.get(`/jobs/${id}/amc`),
+  link: (id, data) => api.put(`/jobs/${id}/amc`, data),
 };
 
 export default api;

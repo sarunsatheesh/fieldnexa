@@ -11,20 +11,21 @@ import {
   Modal,
   KeyboardAvoidingView,
   Platform,
+  Linking,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import Icon from '@expo/vector-icons/MaterialIcons';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as Location from 'expo-location';
-import { jobsApi, updatesApi, billingApi, inventoryApi } from '../api';
+import * as Sharing from 'expo-sharing';
+import { jobsApi, updatesApi, billingApi, inventoryApi, API_BASE_URL } from '../api';
+import { formatDate } from '../utils/dateFormat';
 import { useAuth } from '../context/AuthContext';
-import { colors, spacing, radius } from '../theme';
+import AmcPanel from '../components/AmcPanel';
+import { colors, spacing, radius, useTheme } from '../theme';
 import { callPhone, openJobMap } from '../utils/contactActions';
-
-const STATUS_COLORS = {
-  pending: colors.warning,
-  in_progress: colors.info,
-  complete: colors.success,
-  cancelled: colors.danger,
-};
+import storage from '../utils/storage';
+import useLiveRefresh from '../hooks/useLiveRefresh';
 
 const EMPTY_MANUAL_ITEM = {
   barcode: '',
@@ -34,15 +35,48 @@ const EMPTY_MANUAL_ITEM = {
   quantity_used: '1',
 };
 
+const LEARNING_CATEGORIES = ['CCTV', 'Networking', 'Electrical', 'Software', 'Customer Handling', 'Other'];
+
+function WarrantySelect({ value, onChange, styles }) {
+  const [open, setOpen] = useState(false);
+  const options = [null, 0, 1, 2, 3, 4, 5];
+  const label = years => years == null ? 'Not recorded' : years === 0 ? 'No warranty' : `${years} ${years === 1 ? 'year' : 'years'}`;
+  return (
+    <View style={{ width: '100%', marginTop: 8 }}>
+      <Text style={styles.label}>Warranty Period</Text>
+      <TouchableOpacity style={styles.input} accessibilityRole="button" accessibilityLabel="Select warranty period" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}>
+        <Text style={styles.selectedText}>{label(value)} {open ? '-' : 'v'}</Text>
+      </TouchableOpacity>
+      {open && <View style={styles.suggestionBox}>{options.map(years => (
+        <TouchableOpacity key={years ?? 'unknown'} style={styles.suggestionItem} accessibilityRole="button" accessibilityState={{ selected: value === years }} onPress={() => { onChange(years); setOpen(false); }}>
+          <Text style={styles.suggestionTitle}>{label(years)}</Text>
+        </TouchableOpacity>
+      ))}</View>}
+    </View>
+  );
+}
+
 export default function JobDetailScreen({ route }) {
+  const theme = useTheme();
+  const styles = React.useMemo(() => createStyles(theme.colors), [theme.colors]);
+  const STATUS_COLORS = React.useMemo(() => ({
+    pending: colors.warning,
+    in_progress: colors.info,
+    complete: colors.success,
+    cancelled: colors.danger,
+  }), [theme.colors]);
   const { jobId } = route.params;
   const { user } = useAuth();
 
   const [job, setJob] = useState(null);
   const [updates, setUpdates] = useState([]);
+  const [customerHistory, setCustomerHistory] = useState([]);
+  const [showCustomerHistory, setShowCustomerHistory] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [actionSaving, setActionSaving] = useState(false);
+  const [invoiceBusy, setInvoiceBusy] = useState(false);
 
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [showBillingModal, setShowBillingModal] = useState(false);
@@ -54,6 +88,8 @@ export default function JobDetailScreen({ route }) {
   const [scanTarget, setScanTarget] = useState('model');
   const [qtyInput, setQtyInput] = useState('1');
   const [foundItem, setFoundItem] = useState(null);
+  const [modelOptions, setModelOptions] = useState([]);
+  const [inventorySuggestions, setInventorySuggestions] = useState([]);
   const [searchingItem, setSearchingItem] = useState(false);
 
   const [manualItemForm, setManualItemForm] = useState(EMPTY_MANUAL_ITEM);
@@ -62,7 +98,11 @@ export default function JobDetailScreen({ route }) {
   const [updateForm, setUpdateForm] = useState({
     status: 'in_progress',
     visit_notes: '',
+    issues_faced: '',
+    learning_notes: '',
+    learning_category: 'CCTV',
     expense: '0',
+    service_charge: '0',
     collected_amount: '0',
     inventory_used: [],
     manual_inventory_items: [],
@@ -79,31 +119,60 @@ export default function JobDetailScreen({ route }) {
 
   const isAdmin = user?.role === 'admin';
 
-  const load = async () => {
+  const load = async (showLoading = true, isCurrent = () => true) => {
+    if (showLoading) setLoading(true);
     try {
-      const [jobRes, updatesRes] = await Promise.all([
-        jobsApi.get(jobId),
-        updatesApi.getJobUpdates(jobId),
-      ]);
+      const jobRes = await jobsApi.get(jobId);
+      if (!isCurrent()) return;
       setJob(jobRes.data);
-      setUpdates(updatesRes.data);
+      setLoadError('');
+      try {
+        const updatesRes = await updatesApi.getJobUpdates(jobId);
+        if (!isCurrent()) return;
+        setUpdates(Array.isArray(updatesRes.data) ? updatesRes.data : []);
+      } catch (updatesError) {
+        console.warn('Job updates unavailable', updatesError.response?.data || updatesError.message);
+        setUpdates([]);
+      }
+      try {
+        const historyRes = await jobsApi.customerHistory(jobId);
+        if (!isCurrent()) return;
+        setCustomerHistory(historyRes.data?.history || []);
+      } catch (historyError) {
+        console.warn('Customer history unavailable', historyError);
+        setCustomerHistory([]);
+      }
       setUpdateForm((prev) => ({ ...prev, status: jobRes.data.status || 'in_progress' }));
     } catch (error) {
-      Alert.alert('Error', 'Failed to load job details');
+      const detail = error.response?.data?.detail;
+      if (isCurrent()) setLoadError(typeof detail === 'string' ? detail : error.message || 'Failed to load job details');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
 
-  useEffect(() => {
-    load();
-  }, [jobId]);
+  useLiveRefresh(isCurrent => {
+    if (!showUpdateModal && !showBillingModal && !saving && !actionSaving) return load(false, isCurrent);
+  }, `${jobId}:${showUpdateModal}:${showBillingModal}`);
+
+  const loadInventorySuggestions = async () => {
+    try {
+      const res = await inventoryApi.list();
+      setInventorySuggestions(Array.isArray(res.data) ? res.data : []);
+    } catch (error) {
+      console.warn('Inventory suggestions failed', error);
+    }
+  };
 
   const clearUpdateDraft = () => {
     setUpdateForm({
       status: job?.status || 'in_progress',
       visit_notes: '',
+      issues_faced: '',
+      learning_notes: '',
+      learning_category: 'CCTV',
       expense: '0',
+      service_charge: '0',
       collected_amount: '0',
       inventory_used: [],
       manual_inventory_items: [],
@@ -111,6 +180,7 @@ export default function JobDetailScreen({ route }) {
     setModelInput('');
     setSerialInput('');
     setFoundItem(null);
+    setModelOptions([]);
     setQtyInput('1');
     setManualItemForm(EMPTY_MANUAL_ITEM);
     setManualSerials(['']);
@@ -170,12 +240,17 @@ export default function JobDetailScreen({ route }) {
         work_event: workEvent,
         location: location,
         visit_notes: updateForm.visit_notes,
+        issues_faced: updateForm.issues_faced,
+        learning_notes: updateForm.learning_notes,
+        learning_category: updateForm.learning_notes ? updateForm.learning_category : null,
         expense: parseFloat(updateForm.expense) || 0,
+        service_charge: parseFloat(updateForm.service_charge) || 0,
         collected_amount: parseFloat(updateForm.collected_amount) || 0,
         inventory_used: updateForm.inventory_used.map((item) => ({
           barcode: item.barcode,
           serial_number: item.serial_number || null,
           quantity_used: item.quantity_used,
+          warranty_years: item.warranty_years ?? null,
         })),
         manual_inventory_items: updateForm.manual_inventory_items.map((item) => ({
           barcode: item.barcode || null,
@@ -183,6 +258,7 @@ export default function JobDetailScreen({ route }) {
           model_number: item.model_number || null,
           serial_number: item.serial_number || null,
           quantity_used: item.quantity_used,
+          warranty_years: item.warranty_years ?? null,
           category: 'Miscellaneous',
           brand: null,
           unit_type: 'Pcs',
@@ -222,24 +298,66 @@ export default function JobDetailScreen({ route }) {
     }
   };
 
-  const lookupItem = async () => {
-    const model = modelInput.trim();
-    const serial = serialInput.trim();
-    if (!model || !serial) {
-      Alert.alert('Missing Input', 'Enter both model number and serial number');
+  const lookupItem = async (nextModel = modelInput, nextSerial = serialInput) => {
+    const model = nextModel.trim();
+    const serial = nextSerial.trim();
+    if (!model && !serial) {
+      Alert.alert('Missing Input', 'Enter model number or serial number');
       return;
     }
     setSearchingItem(true);
     try {
       const res = await inventoryApi.search(model, serial);
-      setFoundItem(res.data);
+      const matches = Array.isArray(res.data?.matches) ? res.data.matches : [];
+      if (matches.length > 0) {
+        setFoundItem(null);
+        setModelOptions(matches);
+      } else {
+        setFoundItem(res.data);
+        setModelOptions([]);
+        if (res.data?.model_number) setModelInput(res.data.model_number);
+      }
       setQtyInput('1');
     } catch (error) {
       setFoundItem(null);
-      Alert.alert('Not Found', error.response?.data?.detail || 'No inventory found for this model and serial number');
+      setModelOptions([]);
+      Alert.alert('Not Found', error.response?.data?.detail || 'No inventory found for the entered details');
     } finally {
       setSearchingItem(false);
     }
+  };
+
+  const shareInvoice = async (whatsapp = false) => {
+    setInvoiceBusy(true);
+    try {
+      const token = await storage.getItem('token');
+      const target = `${FileSystem.cacheDirectory}${jobId}-invoice.pdf`;
+      const result = await FileSystem.downloadAsync(
+        `${API_BASE_URL}/billing/job/${encodeURIComponent(jobId)}/invoice.pdf`,
+        target,
+        { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+      );
+      if (result.status < 200 || result.status >= 300) throw new Error(`Invoice download failed (${result.status})`);
+      if (!(await Sharing.isAvailableAsync())) throw new Error('File sharing is not available on this phone.');
+      await Sharing.shareAsync(result.uri, {
+        mimeType: 'application/pdf',
+        dialogTitle: whatsapp ? 'Send invoice using WhatsApp' : 'Save or open invoice',
+        UTI: 'com.adobe.pdf',
+      });
+    } catch (error) {
+      let message = error.response?.data?.detail || error.message || 'Complete billing before downloading the invoice.';
+      if (String(message).includes('(404)')) message = 'No billing record exists for this job. Add the service charge or item billing first.';
+      Alert.alert('Invoice unavailable', message);
+    } finally {
+      setInvoiceBusy(false);
+    }
+  };
+
+  const selectModelOption = (item) => {
+    setFoundItem(item);
+    setModelOptions([]);
+    setModelInput(item.model_number || '');
+    setQtyInput('1');
   };
 
   const addKnownInventory = () => {
@@ -282,12 +400,14 @@ export default function JobDetailScreen({ route }) {
           model_number: foundItem.model_number || '',
           serial_number: serialInput.trim(),
           quantity_used: quantityUsed,
+          warranty_years: foundItem.warranty_years ?? null,
         },
       ],
     }));
     setModelInput('');
     setSerialInput('');
     setFoundItem(null);
+    setModelOptions([]);
     setQtyInput('1');
   };
 
@@ -296,22 +416,20 @@ export default function JobDetailScreen({ route }) {
     const serialList = manualSerials.map((s) => s.trim()).filter(Boolean);
     if (
       !manualItemForm.item_name.trim() ||
-      !manualItemForm.model_number.trim() ||
-      serialList.length === 0 ||
       !quantityUsed ||
       quantityUsed <= 0
     ) {
-      Alert.alert('Missing Details', 'Enter item name, model number, serial number and valid quantity');
+      Alert.alert('Missing Details', 'Enter item name and valid quantity');
       return;
     }
     if (!Number.isInteger(quantityUsed)) {
       Alert.alert('Invalid Quantity', 'Quantity must be a whole number for serial-based manual items');
       return;
     }
-    if (serialList.length !== quantityUsed) {
+    if (serialList.length > 0 && serialList.length !== quantityUsed) {
       Alert.alert(
         'Serial Count Mismatch',
-        `Quantity is ${quantityUsed}, but serial count is ${serialList.length}. Enter exactly ${quantityUsed} serial number(s).`
+        `Quantity is ${quantityUsed}, but serial count is ${serialList.length}. Enter exactly ${quantityUsed} serial number(s), or leave all serial numbers blank.`
       );
       return;
     }
@@ -341,10 +459,10 @@ export default function JobDetailScreen({ route }) {
         ...prev.manual_inventory_items,
         {
           // Manual flow rule: barcode follows serial input
-          barcode: serialList.join(', '),
+          barcode: serialList.length > 0 ? serialList.join(', ') : null,
           item_name: manualItemForm.item_name.trim(),
           model_number: manualItemForm.model_number.trim(),
-          serial_number: serialList.join(', '),
+          serial_number: serialList.length > 0 ? serialList.join(', ') : null,
           quantity_used: quantityUsed,
         },
       ],
@@ -384,6 +502,7 @@ export default function JobDetailScreen({ route }) {
     if (!data) return;
     if (scanTarget === 'serial') {
       setSerialInput(data);
+      lookupItem(modelInput, data);
     } else if (scanTarget.startsWith('manual_serial_')) {
       const idx = Number(scanTarget.replace('manual_serial_', ''));
       if (!Number.isNaN(idx)) {
@@ -395,23 +514,43 @@ export default function JobDetailScreen({ route }) {
     setShowScannerModal(false);
   };
 
-  if (loading || !job) {
+  if (loading) {
     return (
       <View style={styles.center}>
         <ActivityIndicator color={colors.accent} size="large" />
       </View>
     );
   }
+  if (!job) return (
+    <View style={styles.center}>
+      <Text style={styles.selectedText}>{loadError || 'Job unavailable'}</Text>
+      <TouchableOpacity style={styles.findBtn} onPress={() => load()}><Text style={styles.findBtnText}>Retry</Text></TouchableOpacity>
+    </View>
+  );
 
   const canWorkActions = !isAdmin && job.status !== 'cancelled' && job.status !== 'complete';
   const hasStarted = !!job.work_started_at || job.status === 'in_progress';
   const canStartWork = canWorkActions && !hasStarted;
   const canUpdateStatus = canWorkActions && job.status === 'in_progress';
 
+  const requestCustomerFeedback = async () => {
+    try {
+      const { data } = await jobsApi.feedbackLink(jobId);
+      const url = `https://fieldnexa.in/#/feedback/${encodeURIComponent(jobId)}?token=${encodeURIComponent(data.token)}`;
+      const digits = String(job.phone_number || '').replace(/\D/g, '');
+      const recipient = digits.length === 10 ? `91${digits}` : digits;
+      const message = `Hello ${job.customer_name || ''}, thank you for choosing FieldNexa. Please rate the service for job ${jobId}: ${url}`;
+      await Linking.openURL(`https://wa.me/${recipient}?text=${encodeURIComponent(message)}`);
+    } catch (error) {
+      Alert.alert('Feedback link unavailable', error.response?.data?.detail || 'Please try again.');
+    }
+  };
+
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 32 }}>
+      {!!loadError && <Text style={{ color: colors.danger, padding: spacing.base }}>{loadError}</Text>}
       <View style={styles.jobHeader}>
-        <Text style={styles.jobId}>{job.job_id}</Text>
+        <View style={{ flex: 1 }}><Text style={styles.workOrderLabel}>WORK ORDER ID</Text><Text selectable style={styles.jobId}>{job.job_id}</Text></View>
         <View style={[styles.badge, { backgroundColor: `${STATUS_COLORS[job.status] || colors.textMuted}22`, borderColor: STATUS_COLORS[job.status] || colors.textMuted }]}>
           <Text style={[styles.badgeText, { color: STATUS_COLORS[job.status] || colors.textMuted }]}>
             {job.status?.replace('_', ' ')}
@@ -420,24 +559,26 @@ export default function JobDetailScreen({ route }) {
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Customer</Text>
-        <InfoRow label="Name" value={job.customer_name} />
-        <InfoRow label="Phone" value={job.phone_number} />
-        <InfoRow label="Location" value={job.location || '-'} />
-        <InfoRow label="Map" value={job.map_location || '-'} />
-        <InfoRow label="Site Type" value={job.site_type || '-'} />
+        <AmcPanel key={jobId} job={job} styles={styles} />
+        <Text style={styles.sectionTitle}>Customer Details</Text>
+        <InfoRow styles={styles} label="Name" value={job.customer_name} />
+        {!!job.customer_nickname && <InfoRow styles={styles} label="Nickname" value={job.customer_nickname} />}
+        <InfoRow styles={styles} label="Phone" value={job.phone_number} />
+        <InfoRow styles={styles} label="Location" value={job.location || '-'} />
+        <InfoRow styles={styles} label="Map" value={job.map_location || '-'} />
+        <InfoRow styles={styles} label="Site Type" value={job.site_type || '-'} />
         <View style={styles.contactActions}>
           <TouchableOpacity
-            style={[styles.contactBtn, { borderColor: colors.success }]}
+            style={[styles.contactBtn, { borderColor: colors.success, backgroundColor: colors.successDim }]}
             onPress={() => callPhone(job.phone_number)}
           >
-            <Text style={[styles.contactBtnText, { color: colors.success }]}>Call Customer</Text>
+            <Icon name="call" size={20} color={colors.success} /><Text style={[styles.contactBtnText, { color: colors.success }]}>Call Customer</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.contactBtn, { borderColor: colors.info }]}
+            style={[styles.contactBtn, { borderColor: colors.info, backgroundColor: colors.accentDim }]}
             onPress={() => openJobMap(job)}
           >
-            <Text style={[styles.contactBtnText, { color: colors.info }]}>Open Map</Text>
+            <Icon name="navigation" size={20} color={colors.info} /><Text style={[styles.contactBtnText, { color: colors.info }]}>Open Map</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -445,22 +586,31 @@ export default function JobDetailScreen({ route }) {
       {isAdmin && (
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Work Tracking</Text>
-          <InfoRow label="Started At" value={formatDateTime(job.work_started_at)} />
-          <InfoRow label="Started By" value={job.work_started_by || '-'} />
-          <InfoRow label="Start Location" value={formatLocation(job.work_start_location)} />
-          <InfoRow label="Ended At" value={formatDateTime(job.work_ended_at)} />
-          <InfoRow label="Ended By" value={job.work_ended_by || '-'} />
-          <InfoRow label="End Location" value={formatLocation(job.work_end_location)} />
+          <InfoRow styles={styles} label="Started At" value={formatDateTime(job.work_started_at)} />
+          <InfoRow styles={styles} label="Started By" value={job.work_started_by || '-'} />
+          <InfoRow styles={styles} label="Start Location" value={formatLocation(job.work_start_location)} />
+          <InfoRow styles={styles} label="Ended At" value={formatDateTime(job.work_ended_at)} />
+          <InfoRow styles={styles} label="Ended By" value={job.work_ended_by || '-'} />
+          <InfoRow styles={styles} label="End Location" value={formatLocation(job.work_end_location)} />
         </View>
       )}
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Job Details</Text>
-        <InfoRow label="Work Type" value={job.work_type} />
-        <InfoRow label="Priority" value={job.priority} />
-        <InfoRow label="Scheduled" value={job.scheduled_date || '-'} />
-        <InfoRow label="Preferred Time" value={job.preferred_time || '-'} />
+        <Text style={styles.sectionTitle}>Job Specifications</Text>
+        <InfoRow styles={styles} label="Work Type" value={job.work_type} />
+        <InfoRow styles={styles} label="Priority" value={job.priority} />
+        <InfoRow styles={styles} label="Scheduled" value={formatDate(job.scheduled_date)} />
+        <InfoRow styles={styles} label="Preferred Time" value={job.preferred_time || '-'} />
         {job.complaint ? <Text style={styles.complaint}>{job.complaint}</Text> : null}
+      </View>
+
+      <View style={styles.invoiceActions}>
+        <TouchableOpacity style={styles.invoiceBtn} onPress={() => shareInvoice(false)} disabled={invoiceBusy}>
+          <Text style={styles.invoiceBtnText}>{invoiceBusy ? 'Preparing...' : 'Download Invoice'}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[styles.invoiceBtn, styles.whatsappBtn]} onPress={() => shareInvoice(true)} disabled={invoiceBusy}>
+          <Text style={[styles.invoiceBtnText, styles.whatsappBtnText]}>WhatsApp</Text>
+        </TouchableOpacity>
       </View>
 
       {job.status !== 'complete' && job.status !== 'cancelled' && (
@@ -478,7 +628,13 @@ export default function JobDetailScreen({ route }) {
           )}
 
           {canUpdateStatus && (
-            <TouchableOpacity style={styles.updateBtn} onPress={() => setShowUpdateModal(true)}>
+            <TouchableOpacity
+              style={styles.updateBtn}
+              onPress={() => {
+                setShowUpdateModal(true);
+                loadInventorySuggestions();
+              }}
+            >
               <Text style={styles.updateBtnText}>Update Status</Text>
             </TouchableOpacity>
           )}
@@ -493,6 +649,65 @@ export default function JobDetailScreen({ route }) {
           )}
         </View>
       )}
+
+      {job.status === 'complete' && <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Customer Feedback</Text>
+        {job.customer_rating != null ? <>
+          <InfoRow styles={styles} label="Rating" value={`${job.customer_rating} / 5 stars`} />
+          {job.customer_feedback ? <Text style={styles.complaint}>{job.customer_feedback}</Text> : null}
+        </> : <TouchableOpacity style={styles.updateBtn} onPress={requestCustomerFeedback}>
+          <Text style={styles.updateBtnText}>Request rating on WhatsApp</Text>
+        </TouchableOpacity>}
+      </View>}
+
+      <View style={styles.card}>
+        <TouchableOpacity style={styles.historyHeader} onPress={() => setShowCustomerHistory((visible) => !visible)}>
+          <View>
+            <Text style={[styles.sectionTitle, { marginBottom: 2 }]}>Customer History</Text>
+            <Text style={styles.historyCount}>{customerHistory.length} service record{customerHistory.length === 1 ? '' : 's'}</Text>
+          </View>
+          <Text style={styles.historyToggle}>{showCustomerHistory ? 'Hide' : 'View'}</Text>
+        </TouchableOpacity>
+        {showCustomerHistory && (
+          <View style={{ marginTop: spacing.md }}>
+            {customerHistory.length === 0 ? <Text style={styles.noUpdates}>No previous service history</Text> : null}
+            {customerHistory.map((entry) => (
+              <View key={entry.job_id} style={styles.historyItem}>
+                <View style={styles.historyTitleRow}>
+                  <Text style={styles.historyJobId}>{entry.job_id}</Text>
+                  <Text style={styles.historyDate}>{formatDateTime(entry.date)}</Text>
+                </View>
+                <Text style={styles.historyService}>{entry.work_type || 'Service'} | {entry.status?.replace('_', ' ')}</Text>
+                {!!entry.complaint && <Text style={styles.historyText}>Complaint: {entry.complaint}</Text>}
+                <Text style={styles.historyText}>Staff: {entry.staff_attended?.join(', ') || '-'}</Text>
+                {entry.service_updates?.map((update, index) => (
+                  <Text key={`${entry.job_id}-update-${index}`} style={styles.historyText}>
+                    {update.staff_name || 'Technician'}: {update.visit_notes || update.issues_faced}
+                  </Text>
+                ))}
+                {entry.products_used?.length > 0 && (
+                  <View style={styles.inventoryBox}>
+                    <Text style={styles.inventoryTitle}>Products Used</Text>
+                    {entry.products_used.map((product, index) => (
+                      <Text key={`${entry.job_id}-product-${index}`} style={styles.inventoryLine}>
+                        {product.quantity_used} x {product.item_name}
+                        {product.model_number ? ` | Model: ${product.model_number}` : ''}
+                        {product.serial_number ? ` | Serial: ${product.serial_number}` : ''}
+                      </Text>
+                    ))}
+                  </View>
+                )}
+                <Text style={styles.historyInvoice}>
+                  {entry.invoice
+                    ? `Invoice ${entry.invoice.billing_id}: Rs ${Number(entry.invoice.invoice_amount || 0).toFixed(2)} | Collected Rs ${Number(entry.invoice.collected_amount || 0).toFixed(2)}`
+                    : 'Invoice: Not billed'}
+                </Text>
+                {!!entry.invoice?.payment_mode && <Text style={styles.historyText}>Payment: {entry.invoice.payment_mode}{entry.invoice.payment_id ? ` | Ref: ${entry.invoice.payment_id}` : ''}</Text>}
+              </View>
+            ))}
+          </View>
+        )}
+      </View>
 
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Updates ({updates.length})</Text>
@@ -512,6 +727,17 @@ export default function JobDetailScreen({ route }) {
             ) : null}
             {update.location ? <Text style={styles.updateMeta}>Location: {formatLocation(update.location)}</Text> : null}
             {update.visit_notes ? <Text style={styles.updateNotes}>{update.visit_notes}</Text> : null}
+            {update.issues_faced ? <Text style={[styles.updateNotes, { color: colors.danger }]}>Issues: {update.issues_faced}</Text> : null}
+            {update.admin_reply ? <Text style={styles.adminReply}>Admin reply: {update.admin_reply}</Text> : null}
+            {update.learning_notes ? (
+              <View style={styles.learningBox}>
+                <Text style={styles.learningLabel}>Learned · {update.learning_category || 'Other'}</Text>
+                <Text style={styles.updateNotes}>{update.learning_notes}</Text>
+              </View>
+            ) : null}
+            {Number(update.service_charge || 0) > 0 ? (
+              <Text style={styles.money}>Service charge: Rs {Number(update.service_charge).toFixed(2)}</Text>
+            ) : null}
             {Number(update.collected_amount || 0) > 0 ? (
               <Text style={styles.money}>Collected: Rs {Number(update.collected_amount).toFixed(2)}</Text>
             ) : null}
@@ -592,13 +818,47 @@ export default function JobDetailScreen({ route }) {
 
             <Text style={styles.label}>Visit Notes</Text>
             <TextInput
-              style={[styles.input, { height: 80, textAlignVertical: 'top' }]}
+              style={[styles.input, { height: 140, textAlignVertical: 'top' }]}
               value={updateForm.visit_notes}
               onChangeText={(text) => setUpdateForm((prev) => ({ ...prev, visit_notes: text }))}
               placeholder="What was done on site?"
               placeholderTextColor={colors.textMuted}
               multiline
             />
+
+            <Text style={styles.label}>Doubts / Issues Faced</Text>
+            <TextInput
+              style={[styles.input, { height: 100, textAlignVertical: 'top' }]}
+              value={updateForm.issues_faced}
+              onChangeText={(text) => setUpdateForm((prev) => ({ ...prev, issues_faced: text }))}
+              placeholder="Pending doubts, blockers, or site issues"
+              placeholderTextColor={colors.textMuted}
+              multiline
+            />
+
+            <View style={styles.subCard}>
+              <Text style={styles.sectionTitle}>What I Learned</Text>
+              <Text style={styles.label}>Category</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.learningCategories}>
+                {LEARNING_CATEGORIES.map((category) => (
+                  <TouchableOpacity
+                    key={category}
+                    style={[styles.categoryChip, updateForm.learning_category === category && styles.categoryChipActive]}
+                    onPress={() => setUpdateForm((prev) => ({ ...prev, learning_category: category }))}
+                  >
+                    <Text style={[styles.categoryChipText, updateForm.learning_category === category && styles.categoryChipTextActive]}>{category}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+              <TextInput
+                style={[styles.input, { height: 110, textAlignVertical: 'top' }]}
+                value={updateForm.learning_notes}
+                onChangeText={(text) => setUpdateForm((prev) => ({ ...prev, learning_notes: text }))}
+                placeholder="New method, product knowledge, diagnosis, or customer handling learned"
+                placeholderTextColor={colors.textMuted}
+                multiline
+              />
+            </View>
 
             <Text style={styles.label}>Amount Collected (Rs)</Text>
             <TextInput
@@ -621,25 +881,75 @@ export default function JobDetailScreen({ route }) {
             />
 
             <View style={styles.subCard}>
+              <Text style={styles.sectionTitle}>Service Charge</Text>
+              <Text style={styles.label}>Service Charge (Rs)</Text>
+              <TextInput
+                style={styles.input}
+                value={updateForm.service_charge}
+                onChangeText={(text) => setUpdateForm((prev) => ({ ...prev, service_charge: text }))}
+                keyboardType="numeric"
+                placeholder="0"
+                placeholderTextColor={colors.textMuted}
+              />
+            </View>
+
+            <View style={styles.subCard}>
               <Text style={styles.label}>Hardware Used</Text>
-              <Text style={styles.label}>Model Number</Text>
+              <Text style={styles.label}>Model Number / Item Name</Text>
               <View style={styles.row}>
                 <TextInput
                   style={[styles.input, styles.rowInput]}
-                  placeholder="Type model number"
+                  placeholder="Type model number or item name"
                   value={modelInput}
-                  onChangeText={setModelInput}
+                  onFocus={loadInventorySuggestions}
+                  onChangeText={(text) => {
+                    setModelInput(text);
+                    setFoundItem(null);
+                    setModelOptions([]);
+                  }}
                   placeholderTextColor={colors.textMuted}
                 />
                 <TouchableOpacity style={[styles.findBtn, { backgroundColor: colors.info }]} onPress={() => openScanner('model')}>
                   <Text style={styles.findBtnText}>Scan</Text>
                 </TouchableOpacity>
               </View>
+              {modelInput.trim().length > 0 ? (
+                <View style={styles.suggestionBox}>
+                  {inventorySuggestions
+                    .filter((item) => {
+                      const q = modelInput.trim().toLowerCase();
+                      return (
+                        String(item.model_number || '').toLowerCase().includes(q) ||
+                        String(item.item_name || '').toLowerCase().includes(q) ||
+                        String(item.barcode || '').toLowerCase().includes(q)
+                      );
+                    })
+                    .slice(0, 6)
+                    .map((item) => (
+                      <TouchableOpacity
+                        key={`known-suggest-${item.barcode}`}
+                        style={styles.suggestionItem}
+                        activeOpacity={0.75}
+                        onPress={() => {
+                          setModelInput(item.model_number || item.item_name || item.barcode || '');
+                          setSerialInput('');
+                          setFoundItem(null);
+                          setModelOptions([]);
+                        }}
+                      >
+                        <Text style={styles.suggestionTitle}>{item.model_number || item.item_name || item.barcode}</Text>
+                        <Text style={styles.suggestionMeta}>
+                          {item.item_name}{item.barcode ? ` | ${item.barcode}` : ''}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                </View>
+              ) : null}
               <Text style={styles.label}>Serial Number</Text>
               <View style={styles.row}>
                 <TextInput
                   style={[styles.input, styles.rowInput]}
-                  placeholder="Type serial number"
+                  placeholder="Type serial number (optional)"
                   value={serialInput}
                   onChangeText={setSerialInput}
                   placeholderTextColor={colors.textMuted}
@@ -655,6 +965,27 @@ export default function JobDetailScreen({ route }) {
                   <Text style={styles.findBtnText}>Find</Text>
                 )}
               </TouchableOpacity>
+
+              {modelOptions.length > 0 ? (
+                <View style={styles.foundCard}>
+                  <Text style={styles.foundName}>
+                    {serialInput.trim() ? `Select item for serial ${serialInput.trim()}` : 'Select matching item'}
+                  </Text>
+                  {modelOptions.map((item) => (
+                    <TouchableOpacity
+                      key={item.barcode}
+                      style={styles.modelOption}
+                      activeOpacity={0.75}
+                      onPress={() => selectModelOption(item)}
+                    >
+                      <Text style={styles.modelOptionTitle}>{item.model_number || 'No model number'}</Text>
+                      <Text style={styles.foundStock}>
+                        {item.item_name} | Stock: {item.current_quantity} {item.unit_type}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ) : null}
 
               {foundItem ? (
                 <View style={styles.foundCard}>
@@ -681,7 +1012,7 @@ export default function JobDetailScreen({ route }) {
               ) : null}
 
               {updateForm.inventory_used.map((item) => (
-                <View key={item.barcode} style={styles.selectedRow}>
+                <View key={item.barcode} style={[styles.selectedRow, { flexWrap: 'wrap' }]}>
                   <Text style={styles.selectedText}>
                     {item.quantity_used} x {item.item_name} ({item.barcode})
                     {item.model_number ? ` | Model: ${item.model_number}` : ''}
@@ -690,6 +1021,7 @@ export default function JobDetailScreen({ route }) {
                   <TouchableOpacity onPress={() => removeKnownInventory(item.barcode)}>
                     <Text style={styles.removeText}>Remove</Text>
                   </TouchableOpacity>
+                  <WarrantySelect value={item.warranty_years ?? null} styles={styles} onChange={years => setUpdateForm(prev => ({ ...prev, inventory_used: prev.inventory_used.map(product => product.barcode === item.barcode ? { ...product, warranty_years: years } : product) }))} />
                 </View>
               ))}
             </View>
@@ -703,6 +1035,28 @@ export default function JobDetailScreen({ route }) {
                 onChangeText={(text) => setManualItemForm((prev) => ({ ...prev, item_name: text }))}
                 placeholderTextColor={colors.textMuted}
               />
+              {manualItemForm.item_name.trim().length > 0 ? (
+                <View style={styles.suggestionBox}>
+                  {inventorySuggestions
+                    .filter((item) => String(item.item_name || '').toLowerCase().includes(manualItemForm.item_name.trim().toLowerCase()))
+                    .slice(0, 6)
+                    .map((item) => (
+                      <TouchableOpacity
+                        key={`manual-suggest-${item.barcode}`}
+                        style={styles.suggestionItem}
+                        activeOpacity={0.75}
+                        onPress={() => setManualItemForm((prev) => ({
+                          ...prev,
+                          item_name: item.item_name || prev.item_name,
+                          model_number: item.model_number || prev.model_number,
+                        }))}
+                      >
+                        <Text style={styles.suggestionTitle}>{item.item_name}</Text>
+                        {!!item.model_number && <Text style={styles.suggestionMeta}>Model: {item.model_number}</Text>}
+                      </TouchableOpacity>
+                    ))}
+                </View>
+              ) : null}
               <View style={styles.row}>
                 <TextInput
                   style={styles.input}
@@ -724,7 +1078,7 @@ export default function JobDetailScreen({ route }) {
               <View style={styles.row}>
                 <TextInput
                   style={[styles.input, styles.rowInput]}
-                  placeholder="Model number"
+                  placeholder="Model number (optional)"
                   value={manualItemForm.model_number}
                   onChangeText={(text) => setManualItemForm((prev) => ({ ...prev, model_number: text }))}
                   placeholderTextColor={colors.textMuted}
@@ -749,7 +1103,7 @@ export default function JobDetailScreen({ route }) {
               </TouchableOpacity>
 
               {updateForm.manual_inventory_items.map((item, index) => (
-                <View key={`${item.item_name}-${index}`} style={styles.selectedRow}>
+                <View key={`${item.item_name}-${index}`} style={[styles.selectedRow, { flexWrap: 'wrap' }]}>
                   <Text style={styles.selectedText}>
                     {item.quantity_used} x {item.item_name}
                     {item.model_number ? ` | Model: ${item.model_number}` : ''}
@@ -758,6 +1112,7 @@ export default function JobDetailScreen({ route }) {
                   <TouchableOpacity onPress={() => removeManualInventory(index)}>
                     <Text style={styles.removeText}>Remove</Text>
                   </TouchableOpacity>
+                  <WarrantySelect value={item.warranty_years ?? null} styles={styles} onChange={years => setUpdateForm(prev => ({ ...prev, manual_inventory_items: prev.manual_inventory_items.map((product, itemIndex) => itemIndex === index ? { ...product, warranty_years: years } : product) }))} />
                 </View>
               ))}
             </View>
@@ -874,7 +1229,7 @@ export default function JobDetailScreen({ route }) {
   );
 }
 
-function InfoRow({ label, value }) {
+function InfoRow({ label, value, styles }) {
   return (
     <View style={styles.infoRow}>
       <Text style={styles.infoLabel}>{label}</Text>
@@ -885,7 +1240,9 @@ function InfoRow({ label, value }) {
 
 function formatDateTime(value) {
   if (!value) return '-';
-  return value.slice(0, 16).replace('T', ' ');
+  const date = formatDate(value);
+  const time = String(value).match(/[T\s](\d{2}):(\d{2})/);
+  return time ? `${date} ${time[1]}:${time[2]}` : date;
 }
 
 function formatLocation(location) {
@@ -898,29 +1255,35 @@ function formatLocation(location) {
   return `${lat}, ${lng}${acc}`;
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, backgroundColor: colors.bg, justifyContent: 'center', alignItems: 'center' },
   jobHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: spacing.xl,
-    paddingBottom: spacing.md,
+    padding: spacing.base,
+    margin: spacing.base,
+    marginBottom: spacing.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    gap: 8,
+    flexWrap: 'wrap',
   },
-  jobId: { fontFamily: 'monospace', fontSize: 16, fontWeight: '800', color: colors.accent },
+  workOrderLabel: { color: colors.textSecondary, fontSize: 11, fontWeight: '700', marginBottom: 6 },
+  jobId: { fontSize: 17, fontWeight: '700', color: colors.accent, flexShrink: 1 },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.full, borderWidth: 1 },
   badgeText: { fontSize: 11, fontWeight: '700', textTransform: 'capitalize' },
   card: {
     backgroundColor: colors.surface,
     marginHorizontal: spacing.base,
-    marginBottom: spacing.sm,
+    marginBottom: spacing.base,
     borderRadius: radius.lg,
     padding: spacing.base,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  sectionTitle: { fontSize: 13, fontWeight: '700', color: colors.textSecondary, marginBottom: spacing.md },
+  sectionTitle: { fontSize: 18, fontWeight: '700', color: colors.text, marginBottom: spacing.base },
   complaint: {
     fontSize: 13,
     color: colors.textSecondary,
@@ -929,12 +1292,16 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
     marginTop: spacing.xs,
   },
-  infoRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8, gap: 12 },
+  infoRow: { flexDirection: 'row', justifyContent: 'space-between', padding: 10, marginBottom: 4, gap: 12, backgroundColor: colors.surface2, borderRadius: radius.sm },
   infoLabel: { fontSize: 12, color: colors.textMuted, textTransform: 'uppercase', fontWeight: '600', width: '36%' },
-  infoValue: { fontSize: 13, color: colors.text, flex: 1, textAlign: 'right' },
+  infoValue: { fontSize: 14, color: colors.text, flex: 1, textAlign: 'right', fontWeight: '500' },
   contactActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
   contactBtn: {
     flex: 1,
+    minHeight: 48,
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 6,
     borderWidth: 1,
     borderRadius: radius.md,
     paddingVertical: spacing.sm,
@@ -943,6 +1310,11 @@ const styles = StyleSheet.create({
   },
   contactBtnText: { fontSize: 12, fontWeight: '800' },
   actions: { paddingHorizontal: spacing.base, paddingBottom: spacing.md, gap: spacing.sm },
+  invoiceActions: { flexDirection: 'row', paddingHorizontal: spacing.base, paddingBottom: spacing.md, gap: spacing.sm },
+  invoiceBtn: { flex: 1, borderWidth: 1, borderColor: colors.accent, backgroundColor: colors.accentDim, borderRadius: radius.md, paddingVertical: spacing.md, alignItems: 'center' },
+  invoiceBtnText: { color: colors.accent, fontWeight: '800', fontSize: 12 },
+  whatsappBtn: { borderColor: colors.success, backgroundColor: `${colors.success}18` },
+  whatsappBtnText: { color: colors.success },
   updateBtn: {
     backgroundColor: colors.accentDim,
     borderRadius: radius.md,
@@ -952,13 +1324,26 @@ const styles = StyleSheet.create({
     borderColor: colors.accent,
   },
   updateBtnText: { color: colors.accent, fontWeight: '700', fontSize: 14 },
-  updateItem: { borderLeftWidth: 2, borderLeftColor: colors.accent, paddingLeft: spacing.md, marginBottom: spacing.md },
+  updateItem: { borderLeftWidth: 2, borderLeftColor: colors.accent, paddingLeft: spacing.base, paddingVertical: spacing.sm, marginBottom: spacing.base },
   updateStaff: { fontSize: 13, fontWeight: '700', color: colors.text, marginBottom: 4 },
   updateMeta: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
   updateNotes: { fontSize: 13, color: colors.textSecondary, marginTop: 4 },
+  adminReply: { fontSize: 12, color: colors.info, backgroundColor: colors.infoDim, padding: spacing.sm, borderRadius: radius.sm, marginTop: spacing.sm },
+  learningBox: { backgroundColor: `${colors.success}12`, borderLeftWidth: 2, borderLeftColor: colors.success, padding: spacing.sm, marginTop: spacing.sm },
+  learningLabel: { color: colors.success, fontSize: 11, fontWeight: '800' },
   money: { fontSize: 12, color: colors.warning, marginTop: 4 },
   updateTime: { fontSize: 11, color: colors.textMuted, marginTop: 6 },
   noUpdates: { color: colors.textMuted, textAlign: 'center', padding: spacing.base },
+  historyHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  historyCount: { color: colors.textMuted, fontSize: 11 },
+  historyToggle: { color: colors.accent, fontSize: 13, fontWeight: '800' },
+  historyItem: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md, marginTop: spacing.md },
+  historyTitleRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
+  historyJobId: { color: colors.accent, fontWeight: '800', fontSize: 12, flex: 1 },
+  historyDate: { color: colors.textMuted, fontSize: 10 },
+  historyService: { color: colors.text, fontSize: 13, fontWeight: '700', marginTop: 5, textTransform: 'capitalize' },
+  historyText: { color: colors.textSecondary, fontSize: 12, marginTop: 4 },
+  historyInvoice: { color: colors.success, fontSize: 12, fontWeight: '700', marginTop: 8 },
   inventoryBox: {
     marginTop: 8,
     padding: 8,
@@ -1032,6 +1417,35 @@ const styles = StyleSheet.create({
   },
   foundName: { color: colors.text, fontWeight: '700', fontSize: 13 },
   foundStock: { color: colors.textSecondary, fontSize: 11, marginBottom: spacing.xs },
+  modelOption: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingTop: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  learningCategories: { gap: spacing.xs, paddingBottom: spacing.md },
+  categoryChip: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.full, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, backgroundColor: colors.surface2 },
+  categoryChipActive: { borderColor: colors.success, backgroundColor: `${colors.success}18` },
+  categoryChipText: { color: colors.textMuted, fontSize: 11, fontWeight: '700' },
+  categoryChipTextActive: { color: colors.success },
+  modelOptionTitle: { color: colors.accent, fontWeight: '800', fontSize: 13, marginBottom: 2 },
+  suggestionBox: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    marginTop: -spacing.sm,
+    marginBottom: spacing.md,
+    overflow: 'hidden',
+  },
+  suggestionItem: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  suggestionTitle: { color: colors.text, fontWeight: '700', fontSize: 13 },
+  suggestionMeta: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
   selectedRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

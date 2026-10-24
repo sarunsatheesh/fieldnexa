@@ -1,6 +1,7 @@
 .venv/
 node_modules/
 dist/
+dist-integration/
 build/
 __pycache__/
 *.pyc

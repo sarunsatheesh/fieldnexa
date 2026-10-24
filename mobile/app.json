@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "FieldNexa",
+    "name": "Field Nexa",
     "slug": "fieldnexa",
     "version": "1.0.4",
     "platforms": [
@@ -23,7 +23,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#f51b35"
       },
       "edgeToEdgeEnabled": true,
       "permissions": [
@@ -34,8 +34,8 @@
         "INTERNET",
         "VIBRATE"
       ],
-      "package": "com.anonymous.mobile",
-      "versionCode": 7
+      "package": "in.fieldnexa.app",
+      "versionCode": 8
     },
     "notification": {
       "icon": "./assets/adaptive-icon.png",
@@ -58,7 +58,14 @@
           "locationAlwaysPermission": "Allow FieldNexa to use your location."
         }
       ],
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "sounds": [
+            "./assets/attendance_reminder.wav"
+          ]
+        }
+      ],
       "expo-font",
       "@react-native-community/datetimepicker"
     ]

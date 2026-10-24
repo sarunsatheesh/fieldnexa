@@ -1,10 +1,148 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import AmcIndicator from '../../components/AmcIndicator';
 import { jobsApi, staffApi, lookupsApi, customersApi } from '../../api';
-import { MdArrowBack, MdUpload } from 'react-icons/md';
+import { MdArrowBack, MdUpload, MdClose, MdExpandMore } from 'react-icons/md';
+
+// ── Multi-select technician picker ──────────────────────────────────────────
+function TechnicianPicker({ staff, primaryId, additionalIds, onChangePrimary, onChangeAdditional }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  const activeStaff = staff.filter(s => s.is_active);
+
+  const toggleAdditional = (id) => {
+    if (id === primaryId) return; // can't add primary as additional
+    if (additionalIds.includes(id)) {
+      onChangeAdditional(additionalIds.filter(x => x !== id));
+    } else {
+      onChangeAdditional([...additionalIds, id]);
+    }
+  };
+
+  const getLabel = (id) => {
+    const s = activeStaff.find(x => x.staff_id === id);
+    return s ? `${s.name} (${s.skill || 'General'})` : id;
+  };
+
+  return (
+    <div ref={ref} style={{ position: 'relative' }}>
+      {/* Primary technician */}
+      <div style={{ marginBottom: 8 }}>
+        <label className="form-label" style={{ marginBottom: 4 }}>Primary Technician *</label>
+        <select
+          className="form-select"
+          value={primaryId}
+          onChange={e => {
+            const newPrimary = e.target.value;
+            onChangePrimary(newPrimary);
+            // remove new primary from additional if it was there
+            onChangeAdditional(additionalIds.filter(x => x !== newPrimary));
+          }}
+          required
+        >
+          <option value="">Select Technician</option>
+          {activeStaff.map(s => (
+            <option key={s.staff_id} value={s.staff_id}>
+              {s.name} ({s.skill || 'General'})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Additional technicians */}
+      <div>
+        <label className="form-label" style={{ marginBottom: 4 }}>
+          Additional Technicians
+          {additionalIds.length > 0 && (
+            <span style={{ marginLeft: 8, background: 'var(--color-accent)', color: '#fff', borderRadius: 10, padding: '1px 8px', fontSize: '0.75rem' }}>
+              +{additionalIds.length}
+            </span>
+          )}
+        </label>
+
+        {/* Selected additional tags */}
+        {additionalIds.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+            {additionalIds.map(id => (
+              <span key={id} style={{
+                display: 'inline-flex', alignItems: 'center', gap: 4,
+                background: 'rgba(37,99,235,0.1)', border: '1px solid rgba(37,99,235,0.3)',
+                borderRadius: 20, padding: '3px 10px', fontSize: '0.8rem', color: '#1d4ed8'
+              }}>
+                {getLabel(id)}
+                <MdClose
+                  style={{ cursor: 'pointer', fontSize: '0.9rem' }}
+                  onClick={() => onChangeAdditional(additionalIds.filter(x => x !== id))}
+                />
+              </span>
+            ))}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setOpen(o => !o)}
+          style={{
+            width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            padding: '8px 12px', border: '1px solid var(--color-border)', borderRadius: 8,
+            background: 'var(--color-surface)', cursor: 'pointer', fontSize: '0.875rem',
+            color: 'var(--color-text-muted)'
+          }}
+        >
+          <span>{additionalIds.length === 0 ? 'Add more technicians...' : `${additionalIds.length} additional selected`}</span>
+          <MdExpandMore style={{ transition: 'transform 0.2s', transform: open ? 'rotate(180deg)' : 'none' }} />
+        </button>
+
+        {open && (
+          <div style={{
+            position: 'absolute', zIndex: 200, left: 0, right: 0,
+            background: 'var(--color-surface)', border: '1px solid var(--color-border)',
+            borderRadius: 10, boxShadow: '0 8px 30px rgba(0,0,0,0.12)',
+            maxHeight: 220, overflowY: 'auto', marginTop: 4
+          }}>
+            {activeStaff.filter(s => s.staff_id !== primaryId).map(s => {
+              const checked = additionalIds.includes(s.staff_id);
+              return (
+                <label key={s.staff_id} style={{
+                  display: 'flex', alignItems: 'center', gap: 10,
+                  padding: '10px 14px', cursor: 'pointer',
+                  background: checked ? 'rgba(37,99,235,0.06)' : 'transparent',
+                  borderBottom: '1px solid var(--color-border)',
+                  transition: 'background 0.15s'
+                }}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleAdditional(s.staff_id)}
+                    style={{ accentColor: 'var(--color-accent)', width: 16, height: 16 }}
+                  />
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{s.name}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>{s.skill || 'General'}</div>
+                  </div>
+                </label>
+              );
+            })}
+            {activeStaff.filter(s => s.staff_id !== primaryId).length === 0 && (
+              <div style={{ padding: 14, color: 'var(--color-text-muted)', fontSize: '0.875rem' }}>No other active technicians</div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function JobCreate() {
   const navigate = useNavigate();
+  const { state } = useLocation();
   const [staff, setStaff] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [lookups, setLookups] = useState({});
@@ -12,27 +150,29 @@ export default function JobCreate() {
   const [error, setError] = useState('');
   const [photo, setPhoto] = useState(null);
   const [form, setForm] = useState({
-    customer_name: '', phone_number: '', location: '', map_location: '', site_type: '',
+    customer_name: state?.customer?.customer_name || '', customer_nickname: state?.customer?.nickname || '', phone_number: state?.customer?.phone_number || '', location: state?.customer?.location || '', map_location: state?.customer?.map_location || '', site_type: state?.customer?.site_type || '',
     work_type: '', complaint: '', priority: 'medium',
     scheduled_date: '', preferred_time: '', assigned_staff_id: '',
+    additional_staff_ids: [],
     next_schedule_date: '',
   });
 
   useEffect(() => {
     staffApi.list().then(r => setStaff(r.data)).catch(console.error);
     lookupsApi.all().then(r => setLookups(r.data)).catch(console.error);
-    customersApi.list().then(r => setCustomers(r.data)).catch(console.error);
+    customersApi.listAll().then(r => setCustomers(r.data)).catch(() => setError('Unable to load saved customers. Please refresh and try again.'));
   }, []);
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
   const handleCustomerChange = (val) => {
     set('customer_name', val);
-    const existing = customers.find(c => c.customer_name.toLowerCase() === val.toLowerCase());
+    const existing = customers.find(c => c.customer_name.toLowerCase() === val.toLowerCase() || c.nickname?.toLowerCase() === val.toLowerCase());
     if (existing) {
       setForm(f => ({
         ...f,
         customer_name: existing.customer_name,
+        customer_nickname: existing.nickname || '',
         phone_number: existing.phone_number || f.phone_number,
         location: existing.location || f.location,
         map_location: existing.map_location || f.map_location,
@@ -48,6 +188,7 @@ export default function JobCreate() {
       setForm(f => ({
         ...f,
         customer_name: existing.customer_name || f.customer_name,
+        customer_nickname: existing.nickname || '',
         phone_number: existing.phone_number,
         location: existing.location || f.location,
         map_location: existing.map_location || f.map_location,
@@ -75,40 +216,42 @@ export default function JobCreate() {
   };
 
   return (
-    <div className="animate-fade">
-      <div className="page-header">
-        <div className="page-header-left">
-          <button className="btn btn-secondary btn-sm" onClick={() => navigate('/jobs')} style={{ marginBottom: 8 }}>
+    <div className="animate-fade job-create-page">
+      <div className="job-create-topbar">
+        <div>
+          <button className="btn btn-secondary btn-sm" onClick={() => navigate('/jobs')}>
             <MdArrowBack /> Back
           </button>
           <h2>Create New Job</h2>
-          <p>Fill in the service request details</p>
         </div>
       </div>
 
       {error && <div className="toast toast-error" style={{ marginBottom: 16 }}>⚠️ {error}</div>}
 
-      <form onSubmit={handleSubmit}>
-        <div className="dense-two-column">
+      <form className="job-ticket-shell" onSubmit={handleSubmit}>
         {/* Customer Section */}
-        <div className="card">
-          <div className="card-header"><h3 className="card-title">👤 Customer Details</h3></div>
-          <div className="form-grid">
+        <div className="job-ticket-panel">
+          <div className="job-ticket-section-title">Customer Details</div>
+          <div className="job-ticket-grid">
             <datalist id="customer-names">
-              {customers.map(c => <option key={c.customer_id} value={c.customer_name} />)}
+              {customers.map(c => <option key={c.customer_id} value={c.customer_name} label={[c.nickname, c.phone_number].filter(Boolean).join(' - ')} />)}
             </datalist>
             <datalist id="customer-phones">
               {customers.map(c => <option key={c.customer_id} value={c.phone_number} />)}
             </datalist>
-            <div className="form-group">
+            <div className="form-group form-full">
               <label className="form-label">Customer Name *</label>
               <input className="form-input" list="customer-names" value={form.customer_name} onChange={e => handleCustomerChange(e.target.value)} required placeholder="Full name" />
+            </div>
+            <div className="form-group form-full">
+              <label className="form-label">Nickname (internal)</label>
+              <input className="form-input" maxLength={80} value={form.customer_nickname} onChange={e => set('customer_nickname', e.target.value)} placeholder="Optional name used by staff" />
             </div>
             <div className="form-group">
               <label className="form-label">Phone Number *</label>
               <input className="form-input" list="customer-phones" value={form.phone_number} onChange={e => handlePhoneChange(e.target.value)} required placeholder="+91 98765 43210" />
             </div>
-            <div className="form-group">
+            <div className="form-group form-full">
               <label className="form-label">Location / Address</label>
               <input className="form-input" value={form.location} onChange={e => set('location', e.target.value)} placeholder="Site address" />
             </div>
@@ -130,21 +273,32 @@ export default function JobCreate() {
         </div>
 
         {/* Job Section */}
-        <div className="card">
-          <div className="card-header"><h3 className="card-title">🔧 Job Details</h3></div>
-          <div className="form-grid">
-            <div className="form-group">
+        <div className="job-ticket-panel">
+          <div className="job-ticket-section-title">Job Details</div>
+          <div className="job-ticket-grid">
+            <div className="form-group form-full">
               <label className="form-label">Work Type *</label>
               <select className="form-select" value={form.work_type} onChange={e => set('work_type', e.target.value)} required>
                 <option value="">Select work type</option>
                 {(lookups.service_types || []).map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select>
             </div>
-            <div className="form-group">
+            <div className="form-group form-full">
               <label className="form-label">Priority</label>
-              <select className="form-select" value={form.priority} onChange={e => set('priority', e.target.value)}>
-                {(lookups.priority_levels || []).map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
-              </select>
+              <div className="job-ticket-radio-row">
+                {(lookups.priority_levels || []).map(p => (
+                  <label key={p.value} className="job-ticket-radio">
+                    <input
+                      type="radio"
+                      name="priority"
+                      value={p.value}
+                      checked={form.priority === p.value}
+                      onChange={e => set('priority', e.target.value)}
+                    />
+                    <span>{p.label}</span>
+                  </label>
+                ))}
+              </div>
             </div>
             <div className="form-group">
               <label className="form-label">Scheduled Date</label>
@@ -154,14 +308,17 @@ export default function JobCreate() {
               <label className="form-label">Preferred Time</label>
               <input className="form-input" type="time" value={form.preferred_time} onChange={e => set('preferred_time', e.target.value)} />
             </div>
-            <div className="form-group">
-              <label className="form-label">Assign Technician *</label>
-              <select className="form-select" value={form.assigned_staff_id} onChange={e => set('assigned_staff_id', e.target.value)} required>
-                <option value="">Select Technician</option>
-                {staff.filter(s => s.is_active).map(s => <option key={s.staff_id} value={s.staff_id}>{s.name} ({s.skill || 'General'})</option>)}
-              </select>
+            <div className="form-group form-full job-ticket-technicians">
+              <AmcIndicator customer={customers.find(c => c.customer_name?.toLowerCase() === form.customer_name.toLowerCase() && c.phone_number === form.phone_number)} location={form.location} />
+              <TechnicianPicker
+                staff={staff}
+                primaryId={form.assigned_staff_id}
+                additionalIds={form.additional_staff_ids}
+                onChangePrimary={v => set('assigned_staff_id', v)}
+                onChangeAdditional={v => set('additional_staff_ids', v)}
+              />
             </div>
-            <div className="form-group">
+            <div className="form-group form-full">
               <label className="form-label">Next Schedule Date</label>
               <input className="form-input" type="date" value={form.next_schedule_date} onChange={e => set('next_schedule_date', e.target.value)} />
             </div>
@@ -173,17 +330,15 @@ export default function JobCreate() {
         </div>
 
         {/* Photo */}
-        <div className="card form-full">
-          <div className="card-header"><h3 className="card-title">📷 Job Photo (optional)</h3></div>
+        <div className="job-ticket-panel job-ticket-photo-panel">
+          <div className="job-ticket-section-title">Job Photo</div>
           <div className="form-group">
             <input type="file" accept="image/*" className="form-input" onChange={e => setPhoto(e.target.files[0])} />
             {photo && <p style={{ fontSize: '0.8rem', color: 'var(--color-success)' }}>✓ {photo.name}</p>}
           </div>
         </div>
 
-        </div>
-
-        <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', marginTop: 14 }}>
+        <div className="job-ticket-actions">
           <button className="btn btn-secondary" type="button" onClick={() => navigate('/jobs')}>Cancel</button>
           <button className="btn btn-primary" type="submit" disabled={loading}>
             {loading ? <><div className="spinner" style={{ width: 16, height: 16 }} />Creating...</> : '✅ Create Job'}

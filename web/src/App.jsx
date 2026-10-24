@@ -9,6 +9,10 @@ import Register from './pages/Register';
 import Setup from './pages/Setup';
 import Layout from './components/Layout/Layout';
 import Dashboard from './pages/Dashboard';
+import Quotations from './pages/Quotations/Quotations';
+import LearningLog from './pages/Staff/LearningLog';
+import UserManagement from './pages/Users/UserManagement';
+import CustomerFeedback from './pages/CustomerFeedback';
 import JobList from './pages/Jobs/JobList';
 import JobDetail from './pages/Jobs/JobDetail';
 import JobCreate from './pages/Jobs/JobCreate';
@@ -44,6 +48,7 @@ function AppRoutes() {
 
   const publicRoutes = (
     <>
+      <Route path="/feedback/:jobId" element={<CustomerFeedback />} />
       <Route path="/complaint" element={<PublicComplaintPage />} />
       <Route path="/track" element={<PublicTrackPage />} />
       <Route path="/track/:job_id" element={<PublicTrackPage />} />
@@ -74,6 +79,7 @@ function AppRoutes() {
       <Routes>
         <Route path="/" element={<Layout />}>
           <Route index element={<SuperAdminDashboard />} />
+          {publicRoutes}
           <Route path="super-admin/companies/new" element={<AddCompany />} />
           <Route path="super-admin/company/:companyId" element={<CompanyDetails />} />
           <Route path="super-admin/logs" element={<AuditLogs />} />
@@ -100,6 +106,7 @@ function AppRoutes() {
       {publicRoutes}
       <Route path="/" element={<Layout />}>
         <Route index element={<Dashboard />} />
+        <Route path="dashboard" element={<Dashboard />} />
         <Route path="jobs" element={<JobList />} />
         <Route path="jobs/create" element={<JobCreate />} />
         <Route path="jobs/:jobId" element={<JobDetail />} />
@@ -107,13 +114,15 @@ function AppRoutes() {
         <Route path="customers/:customerId" element={<CustomerDetail />} />
         <Route path="attendance" element={<AttendanceReport />} />
         <Route path="billing" element={<BillingList />} />
+        <Route path="quotations" element={<Quotations />} />
+        <Route path="learning-log" element={<LearningLog />} />
         <Route path="inventory" element={<InventoryDashboard />} />
         <Route path="reports" element={<Reports />} />
         <Route path="staff" element={<StaffList />} />
         <Route path="staff/new" element={<StaffFormPage />} />
         <Route path="staff/:staffId" element={<StaffFormPage />} />
         <Route path="tasks" element={<Tasks />} />
-        <Route path="users" element={<Navigate to="/staff" replace />} />
+        <Route path="users" element={<UserManagement />} />
         <Route path="settings" element={<LookupManager />} />
         <Route path="settings/company" element={<CompanySettings />} />
       </Route>

@@ -13,18 +13,21 @@ from .utils.cloudinary_helper import configure_cloudinary
 from .utils.attendance_auto_logout import auto_checkout_loop
 from .utils.job_reminders import job_reminder_loop
 from .routers import auth, users, staff, customers, jobs, updates, billing, attendance, lookups, dashboard, export, inventory, notifications, leaves, tasks, companies, super_admin, public
+from .routers import amc, quotations, job_items
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await connect_db()
     configure_cloudinary()
-    reminder_task = asyncio.create_task(job_reminder_loop(get_db()))
-    auto_checkout_task = asyncio.create_task(auto_checkout_loop(get_db()))
+    background_tasks = []
+    if settings.ENVIRONMENT != 'test':
+        background_tasks = [asyncio.create_task(job_reminder_loop(get_db())),
+                            asyncio.create_task(auto_checkout_loop(get_db()))]
     try:
         yield
     finally:
-        for task in (reminder_task, auto_checkout_task):
+        for task in background_tasks:
             task.cancel()
             try:
                 await task
@@ -75,6 +78,9 @@ async def add_security_headers(request: Request, call_next):
     return response
 
 # Register routers
+app.include_router(job_items.router)
+app.include_router(amc.router)
+app.include_router(quotations.router)
 app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(staff.router)

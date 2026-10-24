@@ -13,10 +13,10 @@ MOCK_DB_PATH = Path(__file__).resolve().parents[1] / "fieldnexa_mock_db.json"
 
 
 @pytest.fixture()
-def client():
-    # Reset persisted mock DB to keep tests deterministic.
-    if MOCK_DB_PATH.exists():
-        MOCK_DB_PATH.unlink()
+def client(tmp_path, monkeypatch):
+    # Keep regression tests completely separate from persisted local data.
+    from app import mock_database
+    monkeypatch.setattr(mock_database, 'MOCK_DB_PATH', tmp_path / 'test_db.json')
     with TestClient(app) as test_client:
         yield test_client
 

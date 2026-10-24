@@ -6,6 +6,7 @@ from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any
+from contextlib import asynccontextmanager
 
 import bcrypt
 
@@ -38,9 +39,10 @@ class MockCursor:
     def __init__(self, docs: list[dict]):
         self._docs = deepcopy(docs)
 
-    def sort(self, field: str, direction: int):
-        reverse = direction < 0
-        self._docs.sort(key=lambda doc: _sort_key(_extract_first_value(doc, field)), reverse=reverse)
+    def sort(self, field, direction=None):
+        fields = field if isinstance(field, list) else [(field, direction or 1)]
+        for key, order in reversed(fields):
+            self._docs.sort(key=lambda doc: _sort_key(_extract_first_value(doc, key)), reverse=order < 0)
         return self
 
     def skip(self, count: int):
@@ -59,7 +61,7 @@ class MockCursor:
 
 
 class MockCollection:
-    def __init__(self, database: "MockDatabase", name: str):
+    def __init__(self, database: "MockDatabase", name: str, **kwargs):
         self.database = database
         self.name = name
 
@@ -70,13 +72,13 @@ class MockCollection:
     async def create_index(self, *args, **kwargs):
         return None
 
-    async def find_one(self, query: dict | None = None, projection: dict | None = None):
+    async def find_one(self, query: dict | None = None, projection: dict | None = None, **kwargs):
         for doc in self.docs:
             if _matches(doc, query or {}):
                 return _apply_projection(doc, projection)
         return None
 
-    def find(self, query: dict | None = None, projection: dict | None = None):
+    def find(self, query: dict | None = None, projection: dict | None = None, **kwargs):
         docs = [
             _apply_projection(doc, projection)
             for doc in self.docs
@@ -84,7 +86,7 @@ class MockCollection:
         ]
         return MockCursor(docs)
 
-    async def insert_one(self, doc: dict):
+    async def insert_one(self, doc: dict, **kwargs):
         normalized = _normalize(deepcopy(doc))
         if "_id" not in normalized:
             normalized["_id"] = f"{self.name}-{len(self.docs) + 1}"
@@ -92,7 +94,7 @@ class MockCollection:
         self.database.save()
         return MockWriteResult(inserted_id=normalized["_id"])
 
-    async def insert_many(self, docs: list[dict]):
+    async def insert_many(self, docs: list[dict], **kwargs):
         inserted_ids = []
         for doc in docs:
             normalized = _normalize(deepcopy(doc))
@@ -103,7 +105,7 @@ class MockCollection:
         self.database.save()
         return MockWriteResult(inserted_ids=inserted_ids)
 
-    async def update_one(self, query: dict, update: dict, upsert: bool = False):
+    async def update_one(self, query: dict, update: dict, upsert: bool = False, **kwargs):
         for index, doc in enumerate(self.docs):
             if _matches(doc, query):
                 self.docs[index] = _apply_update(doc, update, query)
@@ -118,7 +120,7 @@ class MockCollection:
 
         return MockWriteResult(modified_count=0)
 
-    async def update_many(self, query: dict, update: dict):
+    async def update_many(self, query: dict, update: dict, **kwargs):
         modified_count = 0
         for index, doc in enumerate(self.docs):
             if _matches(doc, query):
@@ -130,7 +132,7 @@ class MockCollection:
 
         return MockWriteResult(modified_count=modified_count)
 
-    async def find_one_and_update(self, query: dict, update: dict, upsert: bool = False, return_document: Any = None):
+    async def find_one_and_update(self, query: dict, update: dict, upsert: bool = False, return_document: Any = None, **kwargs):
         for index, doc in enumerate(self.docs):
             if _matches(doc, query):
                 self.docs[index] = _apply_update(doc, update, query)
@@ -145,7 +147,7 @@ class MockCollection:
 
         return None
 
-    async def delete_one(self, query: dict):
+    async def delete_one(self, query: dict, **kwargs):
         for index, doc in enumerate(self.docs):
             if _matches(doc, query):
                 del self.docs[index]
@@ -153,10 +155,16 @@ class MockCollection:
                 return MockDeleteResult(deleted_count=1)
         return MockDeleteResult(deleted_count=0)
 
-    async def count_documents(self, query: dict | None = None):
+    async def count_documents(self, query: dict | None = None, **kwargs):
         return sum(1 for doc in self.docs if _matches(doc, query or {}))
 
-    def aggregate(self, pipeline: list[dict]):
+    async def delete_many(self, query, **kwargs):
+        original = len(self.docs)
+        self.database.data[self.name] = [doc for doc in self.docs if not _matches(doc, query)]
+        self.database.save()
+        return MockDeleteResult(deleted_count=original - len(self.docs))
+
+    def aggregate(self, pipeline: list[dict], **kwargs):
         docs = deepcopy(self.docs)
         for stage in pipeline:
             if "$match" in stage:
@@ -201,6 +209,30 @@ class MockDatabase:
     def close(self):
         return None
 
+    @property
+    def client(self):
+        return self
+
+    async def start_session(self):
+        database = self
+        class Session:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            @asynccontextmanager
+            async def start_transaction(self):
+                snapshot = deepcopy(database.data)
+                try:
+                    yield
+                except BaseException:
+                    database.data = snapshot
+                    database.save()
+                    raise
+        return Session()
+
     def __getattr__(self, item: str):
         if item in self._collections:
             return self._collections[item]
@@ -232,6 +264,7 @@ def _collection_names():
         "tasks",
         "counters",
         "audit_logs",
+        "amc_contracts", "quotations", "user_audit", "inventory_price_history", "rate_limits",
     ]
 
 
@@ -517,6 +550,10 @@ def _matches(doc: dict, query: dict):
         return True
 
     for key, expected in query.items():
+        if key == "$and":
+            if not all(_matches(doc, item) for item in expected):
+                return False
+            continue
         if key == "$or":
             if not any(_matches(doc, subquery) for subquery in expected):
                 return False
@@ -706,4 +743,5 @@ def _build_upsert_doc(query: dict, update: dict):
         if isinstance(value, dict) or key.startswith("$"):
             continue
         _set_path(new_doc, key, value, query)
+    new_doc.update(deepcopy(update.get("$setOnInsert", {})))
     return _apply_update(new_doc, update, query)

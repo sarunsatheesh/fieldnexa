@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
-import { dashboardApi, exportApi, companiesApi } from '../api';
-import { useAuth } from '../context/useAuth';
+import { createElement, useEffect, useState } from 'react';
+import { dashboardApi, exportApi } from '../api';
+import { useNavigate } from 'react-router-dom';
 import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from 'recharts';
 import { MdWork, MdPeople, MdAttachMoney, MdTrendingUp, MdEngineering, MdDownload, MdLocationOn, MdOpenInNew } from 'react-icons/md';
+import { formatDateTime } from '../utils/dateFormat';
+import DateRangePicker from '../components/DateRangePicker';
+import './Dashboard.css';
 
 const STATUS_COLORS = {
   pending: '#f59e0b', in_progress: '#3b82f6', complete: '#10b981', cancelled: '#ef4444'
@@ -58,41 +61,46 @@ function fieldStatusBadge(status = '') {
 }
 
 function formatDashboardTime(value) {
-  if (!value) return '-';
-  return value.slice(0, 16).replace('T', ' ');
+  return formatDateTime(value);
 }
 
 export default function Dashboard() {
-  const { user } = useAuth();
+  const navigate = useNavigate();
   const [summary, setSummary] = useState(null);
   const [jobsByStatus, setJobsByStatus] = useState([]);
   const [jobsByPriority, setJobsByPriority] = useState([]);
   const [monthlyRevenue, setMonthlyRevenue] = useState([]);
   const [techPerf, setTechPerf] = useState([]);
+  const [techDetail, setTechDetail] = useState([]);
   const [fieldStaff, setFieldStaff] = useState([]);
   const [loading, setLoading] = useState(true);
   const [dateFilter, setDateFilter] = useState(getInitialDateFilter);
-  const [companyInfo, setCompanyInfo] = useState(null);
 
-  useEffect(() => {
-    if (user?.role === 'super_admin' || !user?.company_id) return;
-    companiesApi.getSettings().then(res => {
-      setCompanyInfo(res.data);
-    }).catch(() => {});
-  }, [user]);
+  const filteredDestination = (destination) => {
+    const [path, query = ''] = destination.split('?');
+    if (path !== '/jobs') return destination;
+    const params = new URLSearchParams(query);
+    if (dateFilter.from) params.set('date_from', dateFilter.from);
+    if (dateFilter.to) params.set('date_to', dateFilter.to);
+    return params.size ? `${path}?${params.toString()}` : path;
+  };
 
-  const getDaysRemaining = (endDateStr) => {
-    if (!endDateStr) return 0;
-    try {
-      const end = new Date(endDateStr);
-      const today = new Date();
-      const diffTime = end - today;
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-      return diffDays;
-    } catch {
-      return 0;
+  const openWithKeyboard = (event, destination) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      navigate(filteredDestination(destination));
     }
   };
+
+  const clickablePanel = (destination, label) => ({
+    role: 'button',
+    tabIndex: 0,
+    title: label,
+    'aria-label': label,
+    onClick: () => navigate(filteredDestination(destination)),
+    onKeyDown: (event) => openWithKeyboard(event, destination),
+    style: { cursor: 'pointer' },
+  });
 
   useEffect(() => {
     localStorage.setItem(DASHBOARD_DATE_FILTER_KEY, JSON.stringify(dateFilter));
@@ -106,12 +114,13 @@ export default function Dashboard() {
           date_from: dateFilter.from,
           date_to: dateFilter.to,
         };
-        const [sumRes, statusRes, priorityRes, revenueRes, techRes, fieldStaffRes] = await Promise.allSettled([
+        const [sumRes, statusRes, priorityRes, revenueRes, techRes, techDetailRes, fieldStaffRes] = await Promise.allSettled([
           dashboardApi.summary(params),
           dashboardApi.jobsByStatus(params),
           dashboardApi.jobsByPriority(params),
           dashboardApi.monthlyRevenue(params),
           dashboardApi.technicianPerformance(params),
+          dashboardApi.technicianPerformanceDeepDive(params),
           dashboardApi.fieldStaffStatus(),
         ]);
         if (sumRes.status === 'fulfilled') setSummary(sumRes.value.data);
@@ -119,6 +128,7 @@ export default function Dashboard() {
         if (priorityRes.status === 'fulfilled') setJobsByPriority(priorityRes.value.data);
         if (revenueRes.status === 'fulfilled') setMonthlyRevenue(revenueRes.value.data);
         if (techRes.status === 'fulfilled') setTechPerf(techRes.value.data);
+        if (techDetailRes.status === 'fulfilled') setTechDetail(techDetailRes.value.data);
         if (fieldStaffRes.status === 'fulfilled') setFieldStaff(fieldStaffRes.value.data);
       } catch (e) {
         console.error(e);
@@ -147,126 +157,57 @@ export default function Dashboard() {
 
   const jobs = summary?.jobs || {};
   const revenue = summary?.revenue || {};
+  const metricGroups = [
+    { title: 'Service Volume & Completion', tag: 'Active flow', items: [
+      ['Total Jobs', jobs.total || 0, MdWork, '/jobs', 'blue'],
+      ['In Progress', jobs.in_progress || 0, MdWork, '/jobs?status=in_progress', 'amber'],
+      ['Completed', jobs.complete || 0, MdWork, '/jobs?status=complete', 'green'],
+      ['Pending Jobs', jobs.pending || 0, MdWork, '/jobs?status=pending', 'red'],
+    ] },
+    { title: 'Business Revenue & Capacity', tag: 'Finance hub', items: [
+      ['Customers', summary?.customers?.total || 0, MdPeople, '/customers', 'blue'],
+      ['Total Revenue', `Rs ${Number(revenue.total || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`, MdAttachMoney, '/billing', 'green'],
+      ['Total Profit', `Rs ${Number(revenue.profit || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`, MdTrendingUp, '/reports', 'green'],
+      ['Active Staff', summary?.staff?.total || 0, MdEngineering, '/staff', 'purple'],
+    ] },
+  ];
 
   return (
-    <div className="animate-fade">
+    <div className="animate-fade ops-dashboard">
       <div className="page-header">
         <div className="page-header-left">
           <h2>Dashboard</h2>
-          <p>Welcome back! Here's your operations overview.</p>
+          <p>Field service operations overview</p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <input
-            type="date"
-            className="input"
-            value={dateFilter.from}
-            onChange={(e) => setDateFilter((prev) => ({ ...prev, from: e.target.value }))}
-            aria-label="From date"
-          />
-          <input
-            type="date"
-            className="input"
-            value={dateFilter.to}
-            onChange={(e) => setDateFilter((prev) => ({ ...prev, to: e.target.value }))}
-            aria-label="To date"
-          />
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <DateRangePicker start={dateFilter.from} end={dateFilter.to} onChange={(from, to) => setDateFilter({ from, to })} />
           <button className="btn btn-secondary btn-sm" onClick={() => handleExport('jobs')}><MdDownload /> Jobs CSV</button>
           <button className="btn btn-secondary btn-sm" onClick={() => handleExport('all')}><MdDownload /> Full Export</button>
         </div>
       </div>
 
-      {companyInfo && (
-        <div style={{
-          background: 'linear-gradient(135deg, var(--color-surface-2) 0%, var(--color-surface-3) 100%)',
-          border: '1px solid var(--color-border)',
-          borderRadius: 8,
-          padding: '12px 20px',
-          marginBottom: 20,
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 12
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ fontSize: '1.5rem' }}>📢</span>
-            <div>
-              <strong style={{ fontSize: '0.95rem' }}>Subscription Status: </strong>
-              <span className={`badge badge-${companyInfo.subscription_plan === 'trial' ? 'warning' : 'primary'}`} style={{ textTransform: 'capitalize' }}>
-                {companyInfo.subscription_plan} plan
-              </span>
-              {companyInfo.subscription_plan === 'trial' && (
-                <span style={{ marginLeft: 8, color: 'var(--color-text-muted)', fontSize: '0.85rem' }}>
-                  ({getDaysRemaining(companyInfo.trial_end_date)} days remaining in trial)
-                </span>
-              )}
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, fontSize: '0.85rem' }}>
-            <div>
-              <span style={{ color: 'var(--color-text-muted)' }}>Technician Limits: </span>
-              <strong>{summary?.staff?.total || 0} / {companyInfo.max_technicians}</strong>
-            </div>
-            {companyInfo.subscription_plan === 'trial' && (
-              <a href="#/settings/company" style={{
-                color: 'var(--color-primary)',
-                fontWeight: 600,
-                textDecoration: 'underline'
-              }}>
-                Upgrade Plan
-              </a>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* Stats */}
-      <div className="stat-grid" style={{ marginBottom: 24 }}>
-        <div className="stat-card accent">
-          <div className="stat-icon accent"><MdWork /></div>
-          <div className="stat-value">{jobs.total || 0}</div>
-          <div className="stat-label">Total Jobs</div>
-        </div>
-        <div className="stat-card purple">
-          <div className="stat-icon purple"><MdWork /></div>
-          <div className="stat-value">{jobs.in_progress || 0}</div>
-          <div className="stat-label">In Progress</div>
-        </div>
-        <div className="stat-card green">
-          <div className="stat-icon green"><MdWork /></div>
-          <div className="stat-value">{jobs.complete || 0}</div>
-          <div className="stat-label">Completed</div>
-        </div>
-        <div className="stat-card amber">
-          <div className="stat-icon amber"><MdPeople /></div>
-          <div className="stat-value">{summary?.customers?.total || 0}</div>
-          <div className="stat-label">Customers</div>
-        </div>
-        <div className="stat-card green">
-          <div className="stat-icon green"><MdAttachMoney /></div>
-          <div className="stat-value">₹{((revenue.total || 0) / 1000).toFixed(1)}K</div>
-          <div className="stat-label">Total Revenue</div>
-        </div>
-        <div className="stat-card accent">
-          <div className="stat-icon accent"><MdTrendingUp /></div>
-          <div className="stat-value">₹{((revenue.profit || 0) / 1000).toFixed(1)}K</div>
-          <div className="stat-label">Total Profit</div>
-        </div>
-        <div className="stat-card purple">
-          <div className="stat-icon purple"><MdEngineering /></div>
-          <div className="stat-value">{summary?.staff?.total || 0}</div>
-          <div className="stat-label">Active Staff</div>
-        </div>
-        <div className="stat-card amber">
-          <div className="stat-icon amber"><MdWork /></div>
-          <div className="stat-value">{jobs.pending || 0}</div>
-          <div className="stat-label">Pending Jobs</div>
-        </div>
+      <div className="dashboard-metrics">
+        {metricGroups.map(group => (
+          <section className="dashboard-metric-group" key={group.title}>
+            <div className="dashboard-group-heading"><h3>{group.title}</h3><span>{group.tag}</span></div>
+            <div className="dashboard-metric-grid">
+              {group.items.map(([label, value, icon, destination, tone]) => (
+                <button key={label} type="button" className={`dashboard-metric ${tone}`} onClick={() => navigate(filteredDestination(destination))}>
+                  <span className="dashboard-metric-label">{label}{createElement(icon, { 'aria-hidden': true })}</span>
+                  <strong>{value}</strong>
+                  <span className="dashboard-metric-caption">{label === 'Completed' && jobs.total ? `${Math.round((jobs.complete || 0) / jobs.total * 100)}% completion` : 'View details'}<MdOpenInNew aria-hidden="true" /></span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
       </div>
 
-      <div className="card" style={{ marginBottom: 16 }}>
+      <div className="card dashboard-dispatch">
         <div className="card-header">
           <h3 className="card-title">Today Checked-In Technicians</h3>
+          <span className="dashboard-count">{fieldStaff.length} checked in</span>
         </div>
         {fieldStaff.length > 0 ? (
           <div className="table-wrapper" style={{ border: 'none' }}>
@@ -282,7 +223,14 @@ export default function Dashboard() {
               </thead>
               <tbody>
                 {fieldStaff.map((staff) => (
-                  <tr key={staff.staff_id}>
+                  <tr
+                    key={staff.staff_id}
+                    role={staff.job_id ? 'button' : undefined}
+                    tabIndex={staff.job_id ? 0 : undefined}
+                    onClick={staff.job_id ? () => navigate(`/jobs/${staff.job_id}`) : undefined}
+                    onKeyDown={staff.job_id ? (event) => openWithKeyboard(event, `/jobs/${staff.job_id}`) : undefined}
+                    style={staff.job_id ? { cursor: 'pointer' } : undefined}
+                  >
                     <td>
                       <div style={{ fontWeight: 600 }}>{staff.staff_name || staff.staff_id}</div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>{staff.staff_id}</div>
@@ -295,10 +243,18 @@ export default function Dashboard() {
                     </td>
                     <td>
                       {staff.job_id ? (
-                        <a href={`#/jobs/${staff.job_id}`} className="link-button" style={{ textAlign: 'left' }}>
+                        <button
+                          type="button"
+                          className="link-button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            navigate(`/jobs/${staff.job_id}`);
+                          }}
+                          style={{ textAlign: 'left' }}
+                        >
                           <div style={{ fontWeight: 600 }}>{staff.job_id}</div>
                           <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>{staff.customer_name || '-'}</div>
-                        </a>
+                        </button>
                       ) : (
                         <span style={{ color: 'var(--color-text-muted)' }}>No active job</span>
                       )}
@@ -308,7 +264,7 @@ export default function Dashboard() {
                     </td>
                     <td>
                       {staff.map_url ? (
-                        <a className="btn btn-secondary btn-sm" href={staff.map_url} target="_blank" rel="noreferrer">
+                        <a className="btn btn-secondary btn-sm" href={staff.map_url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>
                           <MdLocationOn /> Map <MdOpenInNew />
                         </a>
                       ) : (
@@ -324,8 +280,8 @@ export default function Dashboard() {
       </div>
 
       {/* Charts Row 1 */}
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 16, marginBottom: 16 }}>
-        <div className="card">
+      <div className="dashboard-chart-group">
+        <div className="card dashboard-revenue" {...clickablePanel('/billing', 'View billing details')}>
           <div className="card-header">
             <h3 className="card-title">Monthly Revenue & Profit</h3>
           </div>
@@ -342,34 +298,35 @@ export default function Dashboard() {
                     <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#e7ece9" vertical={false} />
                 <XAxis dataKey="month" stroke="#64748b" fontSize={11} />
                 <YAxis stroke="#64748b" fontSize={11} tickFormatter={v => `₹${(v/1000).toFixed(0)}K`} />
                 <Tooltip
-                  contentStyle={{ background: '#141928', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8 }}
+                  contentStyle={{ background: '#fff', border: '1px solid #dce5df', borderRadius: 8 }}
                   formatter={v => [`₹${v.toLocaleString()}`, '']}
                 />
-                <Area type="monotone" dataKey="revenue" stroke="#00d4ff" fill="url(#revGrad)" strokeWidth={2} name="Revenue" />
-                <Area type="monotone" dataKey="profit" stroke="#10b981" fill="url(#profGrad)" strokeWidth={2} name="Profit" />
+                <Area isAnimationActive={false} type="monotone" dataKey="revenue" stroke="#00d4ff" fill="url(#revGrad)" strokeWidth={2} name="Revenue" />
+                <Area isAnimationActive={false} type="monotone" dataKey="profit" stroke="#10b981" fill="url(#profGrad)" strokeWidth={2} name="Profit" />
                 <Legend />
               </AreaChart>
             </ResponsiveContainer>
           ) : <div className="empty-state"><p>No billing data yet</p></div>}
         </div>
 
-        <div className="card">
+        <div className="card dashboard-status" {...clickablePanel('/jobs', 'View jobs by status')}>
           <div className="card-header">
             <h3 className="card-title">Jobs by Status</h3>
           </div>
           {jobsByStatus.length > 0 ? (
             <ResponsiveContainer width="100%" height={220}>
               <PieChart>
-                <Pie data={jobsByStatus} dataKey="count" nameKey="status" cx="50%" cy="50%" outerRadius={80} label={({ status, count }) => `${status}: ${count}`} labelLine={false}>
+                <Pie isAnimationActive={false} data={jobsByStatus} dataKey="count" nameKey="status" cx="50%" cy="45%" innerRadius={48} outerRadius={70} paddingAngle={3}>
                   {jobsByStatus.map((entry) => (
                     <Cell key={entry.status} fill={STATUS_COLORS[entry.status] || '#64748b'} />
                   ))}
                 </Pie>
-                <Tooltip contentStyle={{ background: '#141928', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8 }} />
+                <Tooltip contentStyle={{ background: '#fff', border: '1px solid #dce5df', borderRadius: 8 }} />
+                <Legend formatter={value => value.replaceAll('_', ' ')} />
               </PieChart>
             </ResponsiveContainer>
           ) : <div className="empty-state"><p>No job data yet</p></div>}
@@ -377,19 +334,19 @@ export default function Dashboard() {
       </div>
 
       {/* Charts Row 2 */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-        <div className="card">
+      <div className="dashboard-chart-group">
+        <div className="card dashboard-priority" {...clickablePanel('/jobs', 'View jobs by priority')}>
           <div className="card-header">
             <h3 className="card-title">Jobs by Priority</h3>
           </div>
           {jobsByPriority.length > 0 ? (
             <ResponsiveContainer width="100%" height={180}>
               <BarChart data={jobsByPriority} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#e7ece9" horizontal={false} />
                 <XAxis type="number" stroke="#64748b" fontSize={11} />
                 <YAxis type="category" dataKey="priority" stroke="#64748b" fontSize={11} width={60} />
-                <Tooltip contentStyle={{ background: '#141928', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8 }} />
-                <Bar dataKey="count" radius={[0, 4, 4, 0]}>
+                <Tooltip contentStyle={{ background: '#fff', border: '1px solid #dce5df', borderRadius: 8 }} />
+                <Bar isAnimationActive={false} dataKey="count" radius={[0, 4, 4, 0]}>
                   {jobsByPriority.map((entry) => (
                     <Cell key={entry.priority} fill={PRIORITY_COLORS[entry.priority] || '#64748b'} />
                   ))}
@@ -399,7 +356,7 @@ export default function Dashboard() {
           ) : <div className="empty-state"><p>No data yet</p></div>}
         </div>
 
-        <div className="card">
+        <div className="card dashboard-performance" {...clickablePanel('/reports', 'View technician performance reports')}>
           <div className="card-header">
             <h3 className="card-title">Technician Performance</h3>
           </div>
@@ -409,20 +366,24 @@ export default function Dashboard() {
                 <thead>
                   <tr>
                     <th>Technician</th>
-                    <th>Total</th>
-                    <th>Done</th>
-                    <th>WIP</th>
+                    <th>Attendance</th>
+                    <th>Working</th>
+                    <th>Installations</th>
+                    <th>Services</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {techPerf.slice(0, 5).map(t => (
-                    <tr key={t.staff_id}>
+                  {techPerf.slice(0, 5).map(t => {
+                    const detail = techDetail.find((item) => item.staff_id === t.staff_id) || {};
+                    return (
+                    <tr key={t.staff_id} onClick={() => navigate('/reports')} style={{ cursor: 'pointer' }}>
                       <td>{t.staff_name || t.staff_id}</td>
-                      <td>{t.total_jobs}</td>
-                      <td><span className="badge badge-complete">{t.completed}</span></td>
-                      <td><span className="badge badge-in_progress">{t.in_progress}</span></td>
+                      <td>{detail.attendance_days || 0}d</td>
+                      <td>{Number(detail.working_hours || 0).toFixed(1)}h</td>
+                      <td><span className="badge badge-complete">{detail.total_installation_completed || 0}</span></td>
+                      <td><span className="badge badge-in_progress">{detail.total_service_attended || 0}</span></td>
                     </tr>
-                  ))}
+                  );})}
                 </tbody>
               </table>
             </div>

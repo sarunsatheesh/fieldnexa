@@ -52,13 +52,18 @@ async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
 ):
     payload = decode_token(credentials.credentials)
+    if payload.get('token_use') not in (None, 'access'):
+        raise HTTPException(status_code=401, detail='Invalid access token')
     username = payload.get("sub")
     if not username:
         raise HTTPException(status_code=401, detail="Invalid token payload")
     db = get_db()
-    user = await db.users.find_one({"username": username})
+    lookup_field = 'user_id' if payload.get('token_use') == 'access' else 'username'
+    user = await db.users.find_one({lookup_field: username})
     if not user or user.get("status") != "active":
         raise HTTPException(status_code=401, detail="User not found or inactive")
+    if payload.get('token_version', 0) != user.get('token_version', 0):
+        raise HTTPException(status_code=401, detail='Session revoked. Please log in again.')
     
     company_id = user.get("company_id")
     is_impersonating = False

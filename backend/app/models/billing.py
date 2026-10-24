@@ -20,9 +20,13 @@ class BillingCreate(BaseModel):
     collected_amount: Optional[float] = None
     payment_mode: Optional[PaymentMode] = None
     payment_id: Optional[str] = None
+    service_amount: float = Field(0.0, ge=0)
 
 
 class BillingResponse(BaseModel):
+    amc_service_waiver: float = 0
+    amc_product_discount: float = 0
+    amc_benefits: Optional[dict] = None
     billing_id: str
     job_id: str
     customer_name: Optional[str] = None
@@ -36,3 +40,4 @@ class BillingResponse(BaseModel):
     collected_amount: Optional[float] = None
     payment_mode: Optional[str] = None
     payment_id: Optional[str] = None
+    service_amount: float = 0.0

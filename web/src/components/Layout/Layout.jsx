@@ -1,20 +1,22 @@
-import { NavLink, useNavigate, Outlet } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { NavLink, useNavigate, useLocation, Outlet } from 'react-router-dom';
+import { useState } from 'react';
 import { useAuth } from '../../context/useAuth';
-import { notificationsApi } from '../../api';
+import NotificationCenter from './NotificationCenter';
 import fieldNexaLogo from '../../assets/fieldnexa-logo.png';
 import {
   MdDashboard, MdWork, MdPeople, MdAttachMoney,
   MdLocationOn, MdLogout, MdSupervisorAccount,
-  MdEngineering, MdListAlt, MdInventory, MdAssessment, MdNotifications, MdTaskAlt
+  MdEngineering, MdListAlt, MdInventory, MdAssessment, MdNotifications, MdTaskAlt, MdSchool
 } from 'react-icons/md';
 
 export default function Layout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifCount, setNotifCount] = useState(0);
-  const [notifications, setNotifications] = useState([]);
+  const [navOpen, setNavOpen] = useState(false);
+
 
   const handleLogout = async () => {
     await logout();
@@ -37,80 +39,16 @@ export default function Layout() {
   const isSuperAdmin = user?.role === 'super_admin';
   const canUseTasks = isAdmin || isManager || isSales;
 
-  useEffect(() => {
-    if (isSuperAdmin) return;
-    let mounted = true;
-    const load = async () => {
-      try {
-        const [listRes, countRes] = await Promise.all([
-          notificationsApi.list(20),
-          notificationsApi.unreadCount(),
-        ]);
-        if (!mounted) return;
-        setNotifications(listRes.data || []);
-        setNotifCount(Number(countRes.data?.count || 0));
-      } catch {
-        // no-op
-      }
-    };
-    load();
-    const timer = setInterval(load, 15000);
-    return () => {
-      mounted = false;
-      clearInterval(timer);
-    };
-  }, [isSuperAdmin]);
-
-  const openNotification = async (n) => {
-    if (!n.is_read) {
-      try {
-        await notificationsApi.markRead(n.notification_id);
-        setNotifications((prev) => prev.map((x) => x.notification_id === n.notification_id ? { ...x, is_read: true } : x));
-        setNotifCount((c) => Math.max(0, c - 1));
-      } catch {
-        // no-op
-      }
-    }
-    const jobId = n?.meta?.job_id;
-    if (jobId) navigate(`/jobs/${jobId}`);
-    const taskId = n?.meta?.task_id;
-    if (taskId) navigate('/tasks');
-    setNotifOpen(false);
-  };
-
   return (
-    <div className="app-layout">
-      <aside className="sidebar">
+    <div className={`app-layout${isSuperAdmin ? "" : location.pathname === "/" || location.pathname === "/dashboard" ? " dashboard-shell" : location.pathname.startsWith("/jobs") ? " jobs-shell" : location.pathname.startsWith("/customers") ? " customers-shell" : location.pathname === "/quotations" ? " quotations-shell" : location.pathname === "/billing" ? " billing-shell" : location.pathname === "/attendance" ? " attendance-shell" : ""}`}>
+      {navOpen && <button className="sidebar-scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
+      <aside className={`sidebar${navOpen ? ' open' : ''}`} onClick={event => { if (event.target.closest('a')) setNavOpen(false); }}>
         <div className="sidebar-logo">
           <h1>
             <img className="brand-logo-img" src={fieldNexaLogo} alt="FieldNexa" />
           </h1>
           <span>{isSuperAdmin ? 'Super Admin Portal' : 'Field Service Platform'}</span>
-          {!isSuperAdmin && (
-            <div className="notification-wrap">
-              <button className="notification-trigger" onClick={() => setNotifOpen((v) => !v)}>
-                <span><MdNotifications /> Notifications</span>
-                {notifCount > 0 ? <span className="badge badge-pending">{notifCount}</span> : null}
-              </button>
-              {notifOpen && (
-                <div className="notification-menu">
-                  {notifications.length === 0 ? (
-                    <div className="notification-empty">No notifications</div>
-                  ) : notifications.map((n) => (
-                    <button
-                      key={n.notification_id}
-                      onClick={() => openNotification(n)}
-                      className={`notification-item ${n.is_read ? '' : 'unread'}`}
-                    >
-                      <strong>{n.title}</strong>
-                      <p>{n.message}</p>
-                      <small>{n.created_at?.slice(0, 16).replace('T', ' ')}</small>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+
         </div>
 
         <nav className="sidebar-nav">
@@ -143,11 +81,12 @@ export default function Layout() {
                     <MdPeople className="nav-icon" /> Customers
                   </NavLink>
                   <NavLink to="/staff" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-                    <MdEngineering className="nav-icon" /> Staff & Logins
+                    <MdEngineering className="nav-icon" /> Staff
                   </NavLink>
                 </>
               )}
 
+              {(isAdmin || isManager) && <NavLink to="/learning-log" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}><MdSchool className="nav-icon" /> Learning & Doubts</NavLink>}
               {isSales && <div className="nav-section-title">Workspace</div>}
               {canUseTasks && (
                 <NavLink to="/tasks" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
@@ -163,6 +102,9 @@ export default function Layout() {
                   </NavLink>
 
                   <div className="nav-section-title">Finance</div>
+                  <NavLink to="/quotations" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+                    <MdListAlt className="nav-icon" /> Quotations
+                  </NavLink>
                   <NavLink to="/billing" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
                     <MdAttachMoney className="nav-icon" /> Billing
                   </NavLink>
@@ -184,6 +126,7 @@ export default function Layout() {
               {isAdmin && (
                 <>
                   <div className="nav-section-title">Admin</div>
+                  <NavLink to="/users" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}><MdSupervisorAccount className="nav-icon" /> Users</NavLink>
                   <NavLink to="/settings/company" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
                     <MdSupervisorAccount className="nav-icon" /> Company Settings
                   </NavLink>
@@ -220,33 +163,12 @@ export default function Layout() {
           </div>
         )}
         <div className="app-topbar">
-          {isSuperAdmin && (
-            <div className="notification-wrap" style={{ position: 'relative', marginRight: 16 }}>
-              <button className="notification-trigger" onClick={() => setNotifOpen((v) => !v)} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', color: 'var(--color-text)', cursor: 'pointer', fontSize: '0.9rem' }}>
-                <MdNotifications style={{ fontSize: '1.2rem', color: 'var(--color-primary)' }} /> Notifications
-                <span className="badge badge-pending" style={{ background: 'var(--color-accent)', color: '#000', borderRadius: '50%', padding: '2px 6px', fontSize: '0.75rem', fontWeight: 'bold' }}>3</span>
-              </button>
-              {notifOpen && (
-                <div className="notification-menu" style={{ right: 0, left: 'auto', width: 280, position: 'absolute', top: '100%', background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', zIndex: 1000, boxShadow: 'var(--shadow-lg)', padding: 8 }}>
-                  <div className="notification-item unread" style={{ padding: 8, borderBottom: '1px solid var(--color-border)', fontSize: '0.8rem' }}>
-                    <strong style={{ display: 'block', color: 'var(--color-text)' }}>New Company Registered</strong>
-                    <p style={{ margin: '4px 0', color: 'var(--color-text-muted)' }}>Acme Corp signed up on Trial plan.</p>
-                    <small style={{ color: 'var(--color-text-muted)' }}>Just now</small>
-                  </div>
-                  <div className="notification-item unread" style={{ padding: 8, borderBottom: '1px solid var(--color-border)', fontSize: '0.8rem' }}>
-                    <strong style={{ display: 'block', color: 'var(--color-text)' }}>Plan Upgrade</strong>
-                    <p style={{ margin: '4px 0', color: 'var(--color-text-muted)' }}>Beta Inc upgraded to Growth plan.</p>
-                    <small style={{ color: 'var(--color-text-muted)' }}>1 hour ago</small>
-                  </div>
-                  <div className="notification-item" style={{ padding: 8, fontSize: '0.8rem' }}>
-                    <strong style={{ display: 'block', color: 'var(--color-text)' }}>Trial Expiring Soon</strong>
-                    <p style={{ margin: '4px 0', color: 'var(--color-text-muted)' }}>Delta FSM trial expires in 3 days.</p>
-                    <small style={{ color: 'var(--color-text-muted)' }}>2 hours ago</small>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+          <button className="mobile-nav-toggle btn btn-secondary" aria-label="Toggle navigation" aria-expanded={navOpen} onClick={() => setNavOpen(value => !value)}>☰</button>
+          <button className="notification-trigger" onClick={() => setNotifOpen(true)}>
+            <span><MdNotifications /> Notifications</span>
+            {notifCount > 0 && <span className="badge badge-pending">{notifCount}</span>}
+          </button>
+          <NotificationCenter user={user} open={notifOpen} onClose={() => setNotifOpen(false)} onCount={setNotifCount} />
           <div className="topbar-spacer" />
           <div className="topbar-profile">
             <div className="topbar-avatar">

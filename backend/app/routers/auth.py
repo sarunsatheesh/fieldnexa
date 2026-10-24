@@ -130,7 +130,7 @@ async def first_time_setup(data: SetupRequest):
     }
     await db.users.insert_one(user_doc)
 
-    token = create_access_token({"sub": data.username})
+    token = create_access_token({"sub": data.username, "token_version": user_doc.get('token_version', 0)})
     user_payload = await _user_response(db, user_doc)
     return {
         "access_token": token,
@@ -271,7 +271,7 @@ async def login(request: Request, data: LoginRequest):
         )
 
     await _auto_check_in(db, user)
-    token = create_access_token({"sub": data.username})
+    token = create_access_token({"sub": data.username, "token_version": user.get('token_version', 0)})
     user_payload = await _user_response(db, user)
     return {
         "access_token": token,

@@ -1,15 +1,21 @@
-from fastapi import APIRouter, HTTPException, Depends
-from typing import List
-from ..models.daily_update import DailyUpdateCreate, DailyUpdateResponse, ManualInventoryVerify
-from ..auth.utils import require_admin, get_current_user
-from ..database import get_db
+from datetime import datetime, timedelta
+from fastapi import APIRouter, HTTPException, Depends, Query
+from typing import List, Optional
+import pytz
+from pymongo.errors import OperationFailure
+from ..models.daily_update import DailyUpdateCreate, DailyUpdateResponse, DoubtReview, ManualInventoryVerify, LearningEntry
+from ..auth.utils import require_admin, require_admin_or_manager, get_current_user
+from ..database import get_db, get_db_mode
 from ..utils.id_generator import generate_update_id, generate_usage_id, generate_transaction_id, generate_inventory_item_id
 from ..utils.timezone import now_ist_str
 from ..models.inventory import TransactionType
 from ..utils.notifications import notify_roles
+from ..utils.job_access import is_assigned_to_job
+from ..utils.amc import complete_visit, sync_bill
 import uuid
 
 router = APIRouter(prefix="/updates", tags=["Daily Updates"])
+IST = pytz.timezone("Asia/Kolkata")
 
 
 def _location_dict(location):
@@ -40,6 +46,124 @@ def _ms_key(model_number: str, serial_number: str) -> str:
     return f"{(model_number or '').strip().lower()}|{(serial_number or '').strip().lower()}"
 
 
+async def _persist_job_update(db, session, data, job, staff_id, staff_name, update_doc,
+                              reserved_quantities, transaction_records, inventory_records):
+    for barcode, quantity in reserved_quantities.items():
+        updated_item = await db.inventory.find_one_and_update(
+            {"barcode": barcode, "status": "active", "current_quantity": {"$gte": quantity}},
+            {"$inc": {"current_quantity": -quantity}, "$set": {"updated_at": now_ist_str()}},
+            session=session,
+            return_document=True,
+        )
+        if updated_item is None:
+            raise HTTPException(status_code=409, detail="Inventory changed; please retry the update")
+        balance = updated_item["current_quantity"] + quantity
+        for record in transaction_records:
+            if record["barcode"] == barcode:
+                balance += record["quantity_changed"]
+                record["balance_after_transaction"] = balance
+
+    await db.daily_updates.insert_one(update_doc, session=session)
+    if transaction_records:
+        await db.inventory_transactions.insert_many(transaction_records, session=session)
+        await db.job_inventory_usage.insert_many(inventory_records, session=session)
+
+    if data.status == "complete":
+        job = await complete_visit(db, job, session=session)
+    job_update = {"status": data.status}
+    if data.work_event == "start_work":
+        map_location = _map_location_from_geo(update_doc["location"])
+        job_update.update({
+            "work_started_at": update_doc["update_time"],
+            "work_started_by": staff_name or staff_id,
+            "work_start_location": update_doc["location"],
+        })
+        if map_location:
+            job_update["map_location"] = map_location
+    elif data.work_event == "end_work":
+        job_update.update({
+            "work_ended_at": update_doc["update_time"],
+            "work_ended_by": staff_name or staff_id,
+            "work_end_location": update_doc["location"],
+        })
+
+    await db.jobs.update_one({"job_id": data.job_id}, {"$set": job_update}, session=session)
+    if data.work_event == "start_work" and job_update.get("map_location") and job.get("customer_id"):
+        await db.customers.update_one(
+            {"customer_id": job["customer_id"]},
+            {"$set": {"map_location": job_update["map_location"]}},
+            session=session,
+        )
+
+    service_charge = float(data.service_charge or data.service_bill or data.invoice_amount or 0)
+    should_update_billing = (
+        bool(inventory_records)
+        or bool(data.expense and data.expense > 0)
+        or bool(data.collected_amount and data.collected_amount > 0)
+        or service_charge > 0
+        or (data.status == "complete" and bool(job.get("amc_id")))
+    )
+    if should_update_billing:
+        from .billing import calc_profit
+        from ..utils.id_generator import generate_billing_id
+        from ..utils.timezone import today_ist_str
+
+        material_amount = await _compute_material_amount(db, data.job_id, session=session)
+        billing = await db.billing.find_one({"job_id": data.job_id}, session=session)
+        if not billing:
+            service_amount = service_charge
+            invoice_amount = material_amount + service_amount
+            collected = float(data.collected_amount or 0)
+            expense = float(data.expense or 0)
+            profit, profit_pct = calc_profit(invoice_amount, collected, expense, material_amount)
+            billing_doc = {
+                "billing_id": generate_billing_id(),
+                "job_id": data.job_id,
+                "customer_name": job.get("customer_name"),
+                "complete_date": today_ist_str(),
+                "work_type": job.get("work_type"),
+                "invoice_amount": invoice_amount,
+                "service_amount": service_amount,
+                "expense": expense,
+                "material_amount": material_amount,
+                "profit": profit,
+                "profit_percentage": profit_pct,
+                "collected_amount": collected,
+                "payment_mode": "cash",
+                "payment_id": "",
+            }
+            await db.billing.insert_one(billing_doc, session=session)
+        else:
+            existing_service = billing.get("service_gross_amount", billing.get("service_amount"))
+            if existing_service is None:
+                existing_service = max(
+                    0.0,
+                    float(billing.get("invoice_amount") or 0.0)
+                    - float(billing.get("material_amount") or 0.0),
+                )
+            new_service = float(existing_service) + service_charge
+            new_invoice = material_amount + new_service
+            new_expense = (billing.get("expense") or 0.0) + float(data.expense or 0)
+            new_collected = (billing.get("collected_amount") or 0.0) + float(data.collected_amount or 0)
+            profit, profit_pct = calc_profit(new_invoice, new_collected, new_expense, material_amount)
+            await db.billing.update_one(
+                {"billing_id": billing["billing_id"]},
+                {"$set": {
+                    "invoice_amount": new_invoice,
+                    "service_amount": new_service,
+                    **({"service_gross_amount": new_service, "material_gross_amount": material_amount} if job.get("amc_benefits") else {}),
+                    "expense": new_expense,
+                    "collected_amount": new_collected,
+                    "material_amount": material_amount,
+                    "profit": profit,
+                    "profit_percentage": profit_pct,
+                }},
+                session=session,
+            )
+
+    await sync_bill(db, job, session=session)
+
+
 async def _generate_next_inventory_barcode(db) -> str:
     seq = 1
     while True:
@@ -50,8 +174,8 @@ async def _generate_next_inventory_barcode(db) -> str:
         seq += 1
 
 
-async def _compute_material_amount(db, job_id: str) -> float:
-    usage_docs = await db.job_inventory_usage.find({"job_id": job_id}).to_list(2000)
+async def _compute_material_amount(db, job_id: str, session=None) -> float:
+    usage_docs = await db.job_inventory_usage.find({"job_id": job_id}, session=session).to_list(2000)
     if not usage_docs:
         return 0.0
 
@@ -66,9 +190,9 @@ async def _compute_material_amount(db, job_id: str) -> float:
             inv_item = None
             inv_id = usage.get("inventory_item_id")
             if inv_id:
-                inv_item = await db.inventory.find_one({"_id": inv_id})
+                inv_item = await db.inventory.find_one({"_id": inv_id}, session=session)
             if not inv_item:
-                inv_item = await db.inventory.find_one({"barcode": usage.get("barcode")})
+                inv_item = await db.inventory.find_one({"barcode": usage.get("barcode")}, session=session)
             unit_amount = float((inv_item or {}).get("selling_price", 0) or 0)
         else:
             unit_amount = float(unit_amount or 0)
@@ -81,19 +205,150 @@ async def _compute_material_amount(db, job_id: str) -> float:
 @router.get("/job/{job_id}", response_model=List[DailyUpdateResponse])
 async def get_job_updates(job_id: str, current_user: dict = Depends(get_current_user)):
     db = get_db()
-    updates = await db.daily_updates.find({"job_id": job_id}).sort("update_time", -1).to_list(200)
+    job = await db.jobs.find_one({"job_id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if current_user.get("role") == "sales" or (current_user.get("role") == "technician" and not is_assigned_to_job(job, current_user.get("staff_id"))):
+        raise HTTPException(status_code=403, detail="Access denied")
+    updates = await db.daily_updates.find({"job_id": job_id}).sort("update_time", -1).to_list(None)
     return [_fmt(u) for u in updates]
+
+
+@router.get("/learning-log")
+async def learning_log(
+    period: str = Query("day", pattern="^(day|week|month|year|custom)$"),
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    staff_id: Optional[str] = None,
+    doubt_status: Optional[str] = None,
+    _=Depends(require_admin_or_manager),
+):
+    db = get_db()
+    today = datetime.now(IST).date()
+    if period == "day":
+        start = end = today
+    elif period == "week":
+        start = today - timedelta(days=today.weekday())
+        end = start + timedelta(days=6)
+    elif period == "month":
+        start = today.replace(day=1)
+        next_month = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+        end = next_month - timedelta(days=1)
+    elif period == "year":
+        start = today.replace(month=1, day=1)
+        end = today.replace(month=12, day=31)
+    else:
+        try:
+            start = datetime.strptime(date_from or "", "%Y-%m-%d").date()
+            end = datetime.strptime(date_to or date_from or "", "%Y-%m-%d").date()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Custom date range is required") from exc
+
+    query = {
+        "update_time": {"$gte": f"{start.isoformat()}T00:00:00", "$lte": f"{end.isoformat()}T23:59:59.999999"},
+        "$or": [
+            {"issues_faced": {"$exists": True, "$nin": [None, ""]}},
+            {"learning_notes": {"$exists": True, "$nin": [None, ""]}},
+        ],
+    }
+    if staff_id:
+        query["assigned_staff_id"] = staff_id
+    records = await db.daily_updates.find(query).sort("update_time", -1).to_list(1000)
+    if doubt_status:
+        records = [
+            record for record in records
+            if (record.get("doubt_status") or ("open" if record.get("issues_faced") else "resolved")) == doubt_status
+        ]
+    job_ids = list({record.get("job_id") for record in records if record.get("job_id")})
+    jobs = await db.jobs.find({"job_id": {"$in": job_ids}}).to_list(len(job_ids) or 1)
+    jobs_by_id = {job.get("job_id"): job for job in jobs}
+    items = []
+    for record in records:
+        job = jobs_by_id.get(record.get("job_id"), {})
+        items.append({
+            **_fmt(record),
+            "customer_name": job.get("customer_name"),
+            "phone_number": job.get("phone_number"),
+        })
+    return {
+        "period": period,
+        "date_from": start.isoformat(),
+        "date_to": end.isoformat(),
+        "summary": {
+            "total": len(items),
+            "doubts": sum(1 for item in items if item.get("issues_faced")),
+            "open_doubts": sum(1 for item in items if item.get("issues_faced") and item.get("doubt_status", "open") == "open"),
+            "learnings": sum(1 for item in items if item.get("learning_notes")),
+        },
+        "items": items,
+    }
+
+
+@router.post("/learning-log")
+async def create_learning_entry(data: LearningEntry, current_user: dict = Depends(require_admin_or_manager)):
+    db = get_db()
+    if not data.note.strip():
+        raise HTTPException(status_code=400, detail="A note is required")
+    job = await db.jobs.find_one({"job_id": data.job_id})
+    person = await db.staff.find_one({"staff_id": data.staff_id})
+    if not job or not person:
+        raise HTTPException(status_code=404, detail="Job or technician not found")
+    if not is_assigned_to_job(job, data.staff_id):
+        raise HTTPException(status_code=400, detail="Select a technician assigned to this job")
+    entry = {
+        "update_id": generate_update_id(), "job_id": data.job_id,
+        "assigned_staff_id": data.staff_id, "staff_name": person.get("name") or person.get("full_name") or data.staff_id,
+        "update_time": now_ist_str(), "status": job.get("status", "in_progress"),
+        "learning_category": data.category.strip() or "General",
+        "issues_faced": data.note.strip() if data.kind == "doubt" else None,
+        "learning_notes": data.note.strip() if data.kind == "learning" else None,
+        "doubt_status": "open" if data.kind == "doubt" else "resolved",
+        "created_by": current_user.get("username"),
+    }
+    await db.daily_updates.insert_one(entry)
+    return {**_fmt(entry), "customer_name": job.get("customer_name")}
+
+
+@router.patch("/{update_id}/doubt-review")
+async def review_doubt(update_id: str, data: DoubtReview, current_user: dict = Depends(require_admin_or_manager)):
+    if data.doubt_status not in {"open", "answered", "resolved"}:
+        raise HTTPException(status_code=400, detail="Invalid doubt status")
+    db = get_db()
+    values = {
+        "doubt_status": data.doubt_status,
+        "admin_reply": (data.admin_reply or "").strip() or None,
+        "replied_at": now_ist_str(),
+        "replied_by": current_user.get("full_name") or current_user.get("username"),
+    }
+    record = await db.daily_updates.find_one({"update_id": update_id})
+    if not record or not (record.get("issues_faced") or record.get("learning_notes")):
+        raise HTTPException(status_code=404, detail="Learning or doubt not found")
+    if (data.team_sop if data.team_sop is not None else record.get("team_sop")) and not ((data.admin_reply or "").strip() or record.get("learning_notes")):
+        raise HTTPException(status_code=400, detail="Add a resolution before saving a team SOP")
+    for field in ("team_sop", "site_visit_required"):
+        if getattr(data, field) is not None:
+            values[field] = getattr(data, field)
+    result = await db.daily_updates.find_one_and_update(
+        {"update_id": update_id},
+        {"$set": values},
+        return_document=True,
+    )
+    if not result:
+        raise HTTPException(status_code=404, detail="Doubt not found")
+    return _fmt(result)
 
 
 @router.post("/", response_model=DailyUpdateResponse)
 async def create_update(data: DailyUpdateCreate, current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") not in ("admin", "manager", "technician"):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
     db = get_db()
     job = await db.jobs.find_one({"job_id": data.job_id})
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
     if current_user["role"] == "technician":
-        if job.get("assigned_staff_id") != current_user.get("staff_id"):
+        if not is_assigned_to_job(job, current_user.get("staff_id")):
             raise HTTPException(status_code=403, detail="Not assigned to this job")
 
     # Get staff info
@@ -102,12 +357,12 @@ async def create_update(data: DailyUpdateCreate, current_user: dict = Depends(ge
     if staff_id:
         staff = await db.staff.find_one({"staff_id": staff_id})
         if staff:
-            staff_name = staff["name"]
+            staff_name = staff.get("name") or staff.get("full_name") or staff_id
 
     # Validate and process inventory usage
     inventory_records = []
     transaction_records = []
-    inventory_updates = []
+    reserved_quantities = {}
     processed_inventory = []
 
     update_id = generate_update_id()
@@ -135,13 +390,14 @@ async def create_update(data: DailyUpdateCreate, current_user: dict = Depends(ge
                     raise HTTPException(status_code=400, detail=f"Duplicate hardware entry: model '{model_number}' and serial '{serial_number}' already added")
                 duplicate_key_set.add(key)
             
-            if inv_item["current_quantity"] < item_usage.quantity_used:
+            reserved = reserved_quantities.get(item_usage.barcode, 0)
+            if inv_item["current_quantity"] < reserved + item_usage.quantity_used:
                 raise HTTPException(status_code=400, detail=f"Insufficient stock for {inv_item['item_name']}. Available: {inv_item['current_quantity']}")
                 
-            new_quantity = inv_item["current_quantity"] - item_usage.quantity_used
+            reserved_quantities[item_usage.barcode] = reserved + item_usage.quantity_used
+            new_quantity = inv_item["current_quantity"] - reserved_quantities[item_usage.barcode]
             
             # Prepare db operations
-            inventory_updates.append((inv_item["barcode"], new_quantity))
             
             item_doc_id = str(inv_item["_id"])
             
@@ -157,6 +413,7 @@ async def create_update(data: DailyUpdateCreate, current_user: dict = Depends(ge
                 "serial_number": serial_number or None,
                 "quantity_used": item_usage.quantity_used,
                 "unit_selling_price": float(inv_item.get("selling_price", 0) or 0),
+                "warranty_years": item_usage.warranty_years if "warranty_years" in item_usage.model_fields_set else inv_item.get("warranty_years"),
                 "technician_id": staff_id,
                 "usage_datetime": now_ist_str()
             }
@@ -212,7 +469,12 @@ async def create_update(data: DailyUpdateCreate, current_user: dict = Depends(ge
         "work_event": data.work_event,
         "location": _location_dict(data.location),
         "visit_notes": data.visit_notes,
+        "issues_faced": data.issues_faced,
+        "learning_notes": data.learning_notes,
+        "learning_category": data.learning_category,
+        "doubt_status": "open" if data.issues_faced else "resolved",
         "expense": data.expense or 0.0,
+        "service_charge": data.service_charge or data.service_bill or data.invoice_amount or 0.0,
         "service_bill": data.service_bill or 0.0,
         "collected_amount": data.collected_amount or 0.0,
         "invoice": data.invoice,
@@ -220,112 +482,32 @@ async def create_update(data: DailyUpdateCreate, current_user: dict = Depends(ge
         "inventory_used": processed_inventory,
         "manual_inventory_items": manual_inventory_items,
     }
-    await db.daily_updates.insert_one(update_doc)
+    from ..config import settings
+    if get_db_mode() != "mongo" and settings.ENVIRONMENT != 'test':
+        raise HTTPException(status_code=503, detail="Job updates require a transactional MongoDB deployment")
+    try:
+        async with await db.client.start_session() as session:
+            async with session.start_transaction():
+                await _persist_job_update(
+                    db, session, data, job, staff_id, staff_name, update_doc,
+                    reserved_quantities, transaction_records, inventory_records,
+                )
+    except OperationFailure as exc:
+        if exc.code == 20:
+            raise HTTPException(status_code=503, detail="Job updates require a MongoDB replica set or sharded cluster") from exc
+        raise
 
-    # Execute inventory updates
-    for barcode, new_qty in inventory_updates:
-        await db.inventory.update_one(
-            {"barcode": barcode},
-            {"$set": {"current_quantity": new_qty, "updated_at": now_ist_str()}}
-        )
-        
-    if transaction_records:
-        await db.inventory_transactions.insert_many(transaction_records)
-        
-    if inventory_records:
-        await db.job_inventory_usage.insert_many(inventory_records)
-
-    job_update = {"status": data.status}
-    if data.work_event == "start_work":
-        map_location = _map_location_from_geo(update_doc["location"])
-        job_update.update({
-            "work_started_at": update_doc["update_time"],
-            "work_started_by": staff_name or staff_id,
-            "work_start_location": update_doc["location"],
-        })
-        if map_location:
-            job_update["map_location"] = map_location
-    elif data.work_event == "end_work":
-        job_update.update({
-            "work_ended_at": update_doc["update_time"],
-            "work_ended_by": staff_name or staff_id,
-            "work_end_location": update_doc["location"],
-        })
-
-    await db.jobs.update_one({"job_id": data.job_id}, {"$set": job_update})
-    if data.work_event == "start_work" and job_update.get("map_location") and job.get("customer_id"):
-        await db.customers.update_one(
-            {"customer_id": job["customer_id"]},
-            {"$set": {"map_location": job_update["map_location"]}}
-        )
-
-    if current_user["role"] == "technician":
-        await notify_roles(
-            db,
-            ["admin"],
-            "Technician Job Update",
-            f"{data.job_id} changed to {data.status} by {staff_name or current_user.get('username')}",
-            {"job_id": data.job_id, "status": data.status, "type": "technician_update"},
-        )
-
-    should_update_billing = (
-        bool(inventory_records)
-        or bool(data.expense and data.expense > 0)
-        or bool(data.collected_amount and data.collected_amount > 0)
-        or bool(data.invoice_amount and data.invoice_amount > 0)
-        or bool(data.service_bill and data.service_bill > 0)
-    )
-    if should_update_billing:
-        from .billing import calc_profit
-        from ..utils.id_generator import generate_billing_id
-        from ..utils.timezone import today_ist_str
-        material_amount = await _compute_material_amount(db, data.job_id)
-
-        billing = await db.billing.find_one({"job_id": data.job_id})
-        if not billing:
-            invoice_amount = float(data.invoice_amount or data.service_bill or 0)
-            collected = float(data.collected_amount or 0)
-            expense = float(data.expense or 0)
-            profit, profit_pct = calc_profit(invoice_amount, collected, expense, material_amount)
-            billing_doc = {
-                "billing_id": generate_billing_id(),
-                "job_id": data.job_id,
-                "customer_name": job.get("customer_name"),
-                "complete_date": today_ist_str(),
-                "work_type": job.get("work_type"),
-                "invoice_amount": invoice_amount,
-                "expense": expense,
-                "material_amount": material_amount,
-                "profit": profit,
-                "profit_percentage": profit_pct,
-                "collected_amount": collected,
-                "payment_mode": "cash",
-                "payment_id": "",
-            }
-            await db.billing.insert_one(billing_doc)
-        else:
-            new_invoice = (billing.get("invoice_amount") or 0.0) + float(data.invoice_amount or data.service_bill or 0)
-            new_expense = (billing.get("expense") or 0.0) + float(data.expense or 0)
-            new_collected = (billing.get("collected_amount") or 0.0) + float(data.collected_amount or 0)
-            
-            profit, profit_pct = calc_profit(
-                new_invoice,
-                new_collected,
-                new_expense,
-                material_amount
+    if current_user.get("role") == "technician":
+        try:
+            await notify_roles(
+                db,
+                ["admin"],
+                "Technician Job Update",
+                f"{data.job_id} changed to {data.status} by {staff_name or current_user.get('username')}",
+                {"job_id": data.job_id, "status": data.status, "type": "technician_update"},
             )
-            await db.billing.update_one(
-                {"billing_id": billing["billing_id"]},
-                {"$set": {
-                    "invoice_amount": new_invoice,
-                    "expense": new_expense,
-                    "collected_amount": new_collected,
-                    "material_amount": material_amount,
-                    "profit": profit,
-                    "profit_percentage": profit_pct
-                }}
-            )
-
+        except Exception as exc:
+            print(f"Unable to send technician update notification: {exc}")
     return _fmt(update_doc)
 
 
@@ -345,6 +527,8 @@ async def verify_manual_inventory(
     existing = next((item for item in manual_items if item.get("manual_item_id") == manual_item_id), None)
     if not existing:
         raise HTTPException(status_code=404, detail="Manual inventory item not found")
+    if existing.get("verification_status") == "verified":
+        raise HTTPException(status_code=409, detail="This item is already verified")
 
     # Combine data
     merged_data = {
@@ -382,6 +566,7 @@ async def verify_manual_inventory(
         "unit_type": merged_data.get("unit_type") or "Pcs",
         "purchase_price": purchase_price,
         "selling_price": selling_price,
+        "warranty_years": merged_data.get("warranty_years"),
         "opening_quantity": opening_quantity,
         "current_quantity": new_quantity,
         "minimum_stock_level": 0.0,
@@ -408,6 +593,7 @@ async def verify_manual_inventory(
         "serial_number": serial_number or None,
         "quantity_used": qty_used,
         "unit_selling_price": selling_price,
+        "warranty_years": merged_data.get("warranty_years"),
         "technician_id": technician_id,
         "usage_datetime": now_str
     }
@@ -429,6 +615,19 @@ async def verify_manual_inventory(
 
     await db.job_inventory_usage.insert_one(usage_doc)
     await db.inventory_transactions.insert_one(txn_doc)
+
+    from .billing import reconcile_materials, calc_profit
+    billing = await db.billing.find_one({"job_id": job_id})
+    if billing:
+        corrected = await reconcile_materials(db, billing)
+        profit, percentage = calc_profit(corrected["invoice_amount"], corrected.get("collected_amount"),
+                                         corrected.get("expense"), corrected["material_amount"])
+        await db.billing.update_one({"billing_id": billing["billing_id"]}, {"$set": {
+            "material_amount": corrected["material_amount"], "service_amount": corrected["service_amount"],
+            "invoice_amount": corrected["invoice_amount"], "profit": profit, "profit_percentage": percentage,
+            **({key: corrected[key] for key in ("material_gross_amount", "service_gross_amount", "amc_product_discount", "amc_service_waiver")}
+               if corrected.get("amc_benefits") else {}),
+        }})
 
     verified_item = {
         **merged_data,
@@ -462,17 +661,27 @@ async def verify_manual_inventory(
 
 def _fmt(u: dict) -> dict:
     return {
-        "update_id": u["update_id"],
-        "update_time": u["update_time"],
-        "job_id": u["job_id"],
-        "assigned_staff_id": u["assigned_staff_id"],
-        "staff_name": u["staff_name"],
+        "update_id": u.get("update_id") or str(u.get("_id", "")),
+        "update_time": u.get("update_time") or u.get("created_at") or now_ist_str(),
+        "job_id": u.get("job_id", ""),
+        "assigned_staff_id": u.get("assigned_staff_id") or u.get("technician_id") or "",
+        "staff_name": u.get("staff_name") or u.get("technician_name") or "Technician",
         "work_type": u.get("work_type"),
-        "status": u["status"],
+        "status": u.get("status", "in_progress"),
         "work_event": u.get("work_event"),
         "location": u.get("location"),
         "visit_notes": u.get("visit_notes"),
+        "issues_faced": u.get("issues_faced"),
+        "learning_notes": u.get("learning_notes"),
+        "learning_category": u.get("learning_category"),
+        "doubt_status": u.get("doubt_status") or ("open" if u.get("issues_faced") else "resolved"),
+        "admin_reply": u.get("admin_reply"),
+        "replied_at": u.get("replied_at"),
+        "replied_by": u.get("replied_by"),
+        "team_sop": u.get("team_sop", False),
+        "site_visit_required": u.get("site_visit_required", False),
         "expense": u.get("expense", 0.0),
+        "service_charge": u.get("service_charge", u.get("service_bill", 0.0)),
         "service_bill": u.get("service_bill", 0.0),
         "collected_amount": u.get("collected_amount", 0.0),
         "invoice": u.get("invoice"),

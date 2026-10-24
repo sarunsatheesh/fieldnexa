@@ -1,8 +1,9 @@
 import axios from 'axios';
 import { Platform } from 'react-native';
 import storage from '../utils/storage';
+import { publish } from '../utils/appEvents';
 
-const DEFAULT_API_BASE = 'http://192.168.29.173:8000';
+const DEFAULT_API_BASE = 'http://api.fieldnexa.in';
 
 function trimTrailingSlash(url) {
   return url.replace(/\/+$/, '');
@@ -16,7 +17,8 @@ function resolveApiBase() {
   return DEFAULT_API_BASE;
 }
 
-const API_BASE = resolveApiBase();
+export const API_BASE_URL = resolveApiBase();
+const API_BASE = API_BASE_URL;
 
 const api = axios.create({
   baseURL: API_BASE,
@@ -96,6 +98,7 @@ api.interceptors.response.use(
   async (error) => {
     if (error.response?.status === 401) {
       await storage.multiRemove(['token', 'user']);
+      publish('sessionExpired');
     }
     return Promise.reject(error);
   }
@@ -110,14 +113,29 @@ export const authApi = {
 
 export const jobsApi = {
   list: (params) => api.get('/jobs/', { params }),
+  listAll: async (params = {}) => {
+    const rows = [];
+    const limit = 200;
+    for (let skip = 0; ; skip += limit) {
+      const response = await api.get('/jobs/', { params: { ...params, skip, limit } });
+      const page = Array.isArray(response.data) ? response.data : [];
+      rows.push(...page);
+      if (page.length < limit) break;
+    }
+    return { data: Array.from(new Map(rows.map(row => [row.job_id, row])).values()) };
+  },
   get: (id) => api.get(`/jobs/${id}`),
+  customerHistory: (id) => api.get(`/jobs/${id}/customer-history`),
   update: (id, data) => api.put(`/jobs/${id}`, data),
   create: (data) => api.post('/jobs/', data),
+  feedbackLink: (id) => api.post(`/jobs/${encodeURIComponent(id)}/feedback-link`),
 };
 
 export const updatesApi = {
   getJobUpdates: (jobId) => api.get(`/updates/job/${jobId}`),
   create: (data) => api.post('/updates/', data),
+  learningLog: (params) => api.get('/updates/learning-log', { params }),
+  reviewDoubt: (updateId, data) => api.patch(`/updates/${updateId}/doubt-review`, data),
 };
 
 export const attendanceApi = {
@@ -137,15 +155,23 @@ export const attendanceApi = {
 
 export const staffApi = {
   list: () => api.get('/staff/'),
+  create: (data) => api.post('/staff/', data),
+  update: (id, data) => api.put(`/staff/${id}`, data),
+  delete: (id) => api.delete(`/staff/${id}`),
 };
 
 export const customersApi = {
   list: (params) => api.get('/customers/', { params }),
+  get: (id) => api.get(`/customers/${id}`),
+  create: (data) => api.post('/customers/', data),
+  update: (id, data) => api.put(`/customers/${id}`, data),
+  delete: (id) => api.delete(`/customers/${id}`),
 };
 
 export const billingApi = {
   list: (params) => api.get('/billing/', { params }),
   create: (data) => api.post('/billing/', data),
+  invoiceLink: (jobId) => api.get(`/billing/job/${encodeURIComponent(jobId)}/invoice-link`),
 };
 
 export const dashboardApi = {
@@ -166,6 +192,12 @@ export const usersApi = {
 
 export const inventoryApi = {
   list: () => api.get('/inventory/'),
+  summary: () => api.get('/inventory/summary'),
+  transactions: () => api.get('/inventory/transactions'),
+  create: (data) => api.post('/inventory/', data),
+  update: (barcode, data) => api.put(`/inventory/${barcode}`, data),
+  delete: (barcode) => api.delete(`/inventory/${barcode}`),
+  adjust: (barcode, data) => api.post(`/inventory/${barcode}/adjust`, data),
   get: (barcode) => api.get(`/inventory/${barcode}`),
   search: (model_number, serial_number) => api.get('/inventory/search', {
     params: {
@@ -179,6 +211,7 @@ export const notificationsApi = {
   list: (limit = 50) => api.get('/notifications/', { params: { limit } }),
   unreadCount: () => api.get('/notifications/unread-count'),
   registerPushToken: (data) => api.post('/notifications/push-token', data),
+  unregisterPushToken: (token) => api.delete('/notifications/push-token', { data: { token }, timeout: 5000 }),
   markRead: (id) => api.patch(`/notifications/${id}/read`),
   clear: () => api.delete('/notifications/clear'),
 };
@@ -186,6 +219,14 @@ export const notificationsApi = {
 export const leavesApi = {
   apply: (data) => api.post('/leaves/', data),
   list: (params) => api.get('/leaves/', { params }),
+};
+
+export const amcApi = {
+  list: id => api.get(`/customers/${id}/amc`),
+  create: (id, data) => api.post(`/customers/${id}/amc`, data),
+  cancel: (id, contract) => api.patch(`/customers/${id}/amc/${contract}/cancel`),
+  job: id => api.get(`/jobs/${id}/amc`),
+  link: (id, data) => api.put(`/jobs/${id}/amc`, data),
 };
 
 export default api;

@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, EmailStr, field_validator
 from typing import Optional
 from enum import Enum
 
@@ -24,12 +24,29 @@ class UserStatus(str, Enum):
 
 class UserCreate(BaseModel):
     username: str = Field(..., min_length=3, max_length=50)
-    password: str = Field(..., min_length=8, max_length=128)
+    password: str = Field(..., min_length=8)
     role: UserRole
     full_name: Optional[str] = None
     phone: Optional[str] = None
     staff_id: Optional[str] = None  # Link to staff record
-    company_id: Optional[str] = None
+
+    @field_validator("password")
+    @classmethod
+    def password_byte_limit(cls, value):
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password must be at most 72 UTF-8 bytes")
+        return value
+
+
+class PasswordReset(BaseModel):
+    new_password: str = Field(min_length=8, max_length=72)
+
+    @field_validator("new_password")
+    @classmethod
+    def password_byte_limit(cls, value):
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password must be at most 72 UTF-8 bytes")
+        return value
 
 
 class UserUpdate(BaseModel):
@@ -50,8 +67,8 @@ class UserResponse(BaseModel):
     staff_id: Optional[str] = None
     profile_photo_url: Optional[str] = None
     company_id: Optional[str] = None
+    is_impersonating: bool = False
     created_at: str
-    is_impersonating: Optional[bool] = False
 
 
 class LoginRequest(BaseModel):
@@ -68,6 +85,6 @@ class TokenResponse(BaseModel):
 
 class SetupRequest(BaseModel):
     username: str = Field(..., min_length=3)
-    password: str = Field(..., min_length=8, max_length=128)
+    password: str = Field(..., min_length=8)
     full_name: str
     phone: Optional[str] = None

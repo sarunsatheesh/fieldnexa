@@ -3,6 +3,7 @@ import cloudinary.uploader
 import base64
 import io
 from ..config import settings
+from .upload_validation import read_valid_image as read_image_upload
 
 
 def configure_cloudinary():

@@ -16,6 +16,11 @@ MOCK_DB_PATH = Path(__file__).resolve().parents[1] / "fieldnexa_mock_db.json"
 async def connect_db():
     global client, db, db_mode
 
+    if settings.MONGODB_URL == 'mock' and settings.ENVIRONMENT == 'test':
+        db = create_mock_database()
+        db_mode = 'mock'
+        return
+
     try:
         mongo_client = AsyncIOMotorClient(
             settings.MONGODB_URL,

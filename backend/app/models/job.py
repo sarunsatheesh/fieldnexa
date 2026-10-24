@@ -20,6 +20,7 @@ class JobPriority(str, Enum):
 class JobCreate(BaseModel):
     # Customer fields (auto-dedup by phone number)
     customer_name: str
+    customer_nickname: Optional[str] = Field(None, max_length=80)
     phone_number: str
     location: Optional[str] = None
     map_location: Optional[str] = None
@@ -65,9 +66,11 @@ class JobRejectRequest(BaseModel):
 
 
 class JobResponse(BaseModel):
+    amc_coverage: Optional[dict] = None
     job_id: str
     customer_id: str
     customer_name: str
+    customer_nickname: Optional[str] = None
     phone_number: str
     location: Optional[str] = None
     map_location: Optional[str] = None
@@ -89,6 +92,8 @@ class JobResponse(BaseModel):
     work_ended_by: Optional[str] = None
     work_end_location: Optional[dict] = None
     service_request_date: str
+    created_by_user_id: Optional[str] = None
+    created_by_name: Optional[str] = None
     next_schedule_date: Optional[str] = None
     photo_url: Optional[str] = None
     customer_key: str
@@ -96,3 +101,6 @@ class JobResponse(BaseModel):
     request_status: Optional[str] = None
     rejection_remark: Optional[str] = None
     inventory_used: Optional[List[dict]] = Field(default_factory=list)
+    customer_rating: Optional[int] = None
+    customer_feedback: Optional[str] = None
+    customer_feedback_at: Optional[str] = None

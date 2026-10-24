@@ -7,9 +7,12 @@ import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import { attendanceApi } from '../api';
 import { useAuth } from '../context/AuthContext';
-import { colors, spacing, radius } from '../theme';
+import { colors, spacing, radius, useTheme } from '../theme';
+import { formatDate } from '../utils/dateFormat';
 
 export default function AttendanceScreen() {
+  const theme = useTheme();
+  const styles = React.useMemo(() => createStyles(theme.colors), [theme.colors]);
   const { user } = useAuth();
   const [todayRecord, setTodayRecord] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -276,7 +279,7 @@ export default function AttendanceScreen() {
     <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 40 }}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Attendance</Text>
-        <Text style={styles.headerDate}>{new Date().toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</Text>
+        <Text style={styles.headerDate}>{formatDate(new Date())}</Text>
       </View>
 
       {/* Status Card */}
@@ -476,7 +479,7 @@ function formatExpenseType(value) {
   return 'Other Expense';
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, backgroundColor: colors.bg, justifyContent: 'center', alignItems: 'center', padding: spacing.xl },
   warningIcon: { fontSize: 48, marginBottom: spacing.base },

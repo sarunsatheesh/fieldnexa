@@ -21,9 +21,33 @@ export function AuthProvider({ children }) {
   const [isSetup, setIsSetup] = useState(true);
 
   useEffect(() => {
-    authApi.setupStatus().then(res => {
-      setIsSetup(res.data.is_setup);
-    }).catch(() => {}).finally(() => setLoading(false));
+    let active = true;
+    const clearSession = () => {
+      setToken(null);
+      setUser(null);
+    };
+    window.addEventListener('auth:unauthorized', clearSession);
+
+    const initialize = async () => {
+      const hasSession = Boolean(localStorage.getItem('token'));
+      if (!hasSession) clearSession();
+      await Promise.all([
+        authApi.setupStatus().then(res => {
+          if (active) setIsSetup(res.data.is_setup);
+        }).catch(() => {}),
+        hasSession ? authApi.me().then(res => {
+          if (active) setUser(res.data);
+        }).catch(() => {
+          if (active) clearSession();
+        }) : Promise.resolve(),
+      ]);
+      if (active) setLoading(false);
+    };
+    initialize();
+    return () => {
+      active = false;
+      window.removeEventListener('auth:unauthorized', clearSession);
+    };
   }, []);
 
   const login = async (username, password) => {
