@@ -112,6 +112,9 @@ export const authApi = {
 };
 
 export const jobsApi = {
+  saveSiteMaterials: (id, data) => api.put(`/jobs/${encodeURIComponent(id)}/site-materials`, data),
+  myLabour: jobId => api.get(`/jobs/${encodeURIComponent(jobId)}/labour/me`),
+  saveLabour: (jobId, staffId, data) => api.put(`/jobs/${encodeURIComponent(jobId)}/labour/${encodeURIComponent(staffId)}`, data),
   list: (params) => api.get('/jobs/', { params }),
   listAll: async (params = {}) => {
     const rows = [];
@@ -132,6 +135,8 @@ export const jobsApi = {
 };
 
 export const updatesApi = {
+  addCustomerCall: (jobId, data) => api.post(`/updates/job/${encodeURIComponent(jobId)}/customer-calls`, data),
+  addVisitNote: (jobId, visit_notes) => api.post(`/updates/job/${encodeURIComponent(jobId)}/visit-notes`, { visit_notes }),
   getJobUpdates: (jobId) => api.get(`/updates/job/${jobId}`),
   create: (data) => api.post('/updates/', data),
   learningLog: (params) => api.get('/updates/learning-log', { params }),
@@ -175,6 +180,7 @@ export const billingApi = {
 };
 
 export const dashboardApi = {
+  technicianReport: params => api.get('/reports/technicians', { params }),
   summary: () => api.get('/dashboard/summary'),
   technicianPerformance: () => api.get('/dashboard/technician-performance'),
 };
@@ -191,7 +197,7 @@ export const usersApi = {
 };
 
 export const inventoryApi = {
-  list: () => api.get('/inventory/'),
+  list: params => api.get('/inventory/', { params }),
   summary: () => api.get('/inventory/summary'),
   transactions: () => api.get('/inventory/transactions'),
   create: (data) => api.post('/inventory/', data),
@@ -199,8 +205,9 @@ export const inventoryApi = {
   delete: (barcode) => api.delete(`/inventory/${barcode}`),
   adjust: (barcode, data) => api.post(`/inventory/${barcode}/adjust`, data),
   get: (barcode) => api.get(`/inventory/${barcode}`),
-  search: (model_number, serial_number) => api.get('/inventory/search', {
+  search: (model_number, serial_number, available_only = false) => api.get('/inventory/search', {
     params: {
+      available_only,
       ...(model_number ? { model_number } : {}),
       ...(serial_number ? { serial_number } : {}),
     },

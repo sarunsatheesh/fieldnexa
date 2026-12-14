@@ -175,7 +175,7 @@ async def customer_history(customer_id: str, _=Depends(require_admin_or_manager)
 
 @router.post('/{quote_id}/move-to-customer')
 async def move_to_customer(quote_id: str, user=Depends(require_admin)):
-    from .customers import create_or_get_customer, _format_customer
+    from ..utils.customer_records import ensure_customer, _format_customer
     from ..models.customer import CustomerCreate
     db = get_db()
     row = await find_quote(quote_id)
@@ -185,8 +185,8 @@ async def move_to_customer(quote_id: str, user=Depends(require_admin)):
     else:
         if len(row['customer_name'].strip()) < 2:
             raise HTTPException(422, 'Enter a customer name of at least two characters before moving this quotation')
-        customer = await create_or_get_customer(CustomerCreate(customer_name=row['customer_name'],
-            phone_number=row['phone_number'], location=row.get('address')), user)
+        customer = await ensure_customer(db, CustomerCreate(customer_name=row['customer_name'],
+            phone_number=row['phone_number'], location=row.get('address')))
     rows = await db.quotations.find({}).to_list(None)
     ids = [r['quote_id'] for r in rows if not r.get('customer_id') and quotation_customer_key(r) == quotation_customer_key(row)]
     if ids:

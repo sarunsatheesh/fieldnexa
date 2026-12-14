@@ -43,6 +43,7 @@ def _technician_name_match(technician_name: Optional[str], staff_name: Optional[
 def _location_payload(latitude, longitude):
     if latitude is None or longitude is None:
         return None
+    return {"latitude": latitude, "longitude": longitude}
 
 
 def _minutes_between(start_value: Optional[str], end_value: Optional[str]) -> int:
@@ -58,7 +59,6 @@ def _minutes_between(start_value: Optional[str], end_value: Optional[str]) -> in
         return max(0, int((end - start).total_seconds() // 60))
     except Exception:
         return 0
-    return {"latitude": latitude, "longitude": longitude}
 
 
 def _date_in_range(value: Optional[str], date_from: Optional[str], date_to: Optional[str]) -> bool:
@@ -77,6 +77,7 @@ def _job_location_payload(location):
     longitude = location.get("longitude")
     if latitude is None or longitude is None:
         return None
+    return {"latitude": latitude, "longitude": longitude}
     return {
         "latitude": latitude,
         "longitude": longitude,

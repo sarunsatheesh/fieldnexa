@@ -1,9 +1,12 @@
-from fastapi import APIRouter, HTTPException, UploadFile, File, Query
+import re
+from ..tenant import set_company_id, _current_company_id
+from ..utils.rate_limit import enforce_rate_limit
+from fastapi import Request, APIRouter, HTTPException, UploadFile, File, Query
 from typing import Optional
 from pydantic import BaseModel, Field
 from ..database import get_db
 from ..utils.id_generator import generate_job_id, make_customer_key, generate_customer_id
-from ..routers.jobs import get_sequence_for_today
+from ..utils.id_generator import get_sequence_for_today
 from ..utils.timezone import now_ist_str, today_ist_str
 from ..utils.notifications import notify_roles
 from ..utils.cloudinary_helper import upload_image_bytes
@@ -41,6 +44,8 @@ async def resolve_public_company(db, company_code: Optional[str] = None):
     query = {"is_active": True}
     if company_code:
         query["company_code"] = company_code.strip().lower()
+    elif len(await db.companies.find(query).limit(2).to_list(2)) > 1:
+        raise HTTPException(400, "Enter your service provider’s company code")
     company = await db.companies.find_one(query)
     if not company:
         raise HTTPException(status_code=404, detail="Company is not available for public requests")
@@ -48,7 +53,8 @@ async def resolve_public_company(db, company_code: Optional[str] = None):
 
 
 @router.post("/lookup-customer")
-async def lookup_customer(data: CustomerLookupRequest):
+async def lookup_customer(request: Request, data: CustomerLookupRequest):
+    await enforce_rate_limit(get_db(), request, "public-lookup", 20, 900)
     phone = (data.phone_number or "").strip()
     if not phone:
         raise HTTPException(status_code=400, detail="Phone number is required")
@@ -87,7 +93,8 @@ async def lookup_customer(data: CustomerLookupRequest):
 
 
 @router.post("/complaints")
-async def register_public_complaint(data: PublicComplaintCreate):
+async def register_public_complaint(request: Request, data: PublicComplaintCreate):
+    await enforce_rate_limit(get_db(), request, "public-complaint", 15, 900)
     phone = (data.phone_number or "").strip()
     name = (data.customer_name or "").strip()
     complaint_text = (data.complaint or "").strip()
@@ -102,6 +109,14 @@ async def register_public_complaint(data: PublicComplaintCreate):
     db = get_db()
     company = await resolve_public_company(db, data.company_code)
     company_id = company["company_id"]
+    context = set_company_id(company_id)
+    try:
+        return await _register_for_company(db, company_id, data, name, phone, complaint_text)
+    finally:
+        _current_company_id.reset(context)
+
+
+async def _register_for_company(db, company_id, data, name, phone, complaint_text):
     customer_key = make_customer_key(phone, name)
     customer = await db.customers.find_one({"phone_lookup_hash": hash_lookup(phone), "company_id": company_id})
     if not customer:
@@ -196,50 +211,36 @@ async def register_public_complaint(data: PublicComplaintCreate):
 
 
 @router.post("/complaints/photo")
-async def upload_complaint_photo(file: UploadFile = File(...)):
+async def upload_complaint_photo(request: Request, file: UploadFile = File(...)):
+    await enforce_rate_limit(get_db(), request, "public-photo", 15, 900)
     contents = await read_valid_image(file)
     url = await upload_image_bytes(contents, folder="fieldnexa/public_complaints")
     return {"photo_url": url}
 
 
-@router.get("/track/{job_id}")
-async def track_public_job(job_id: str, phone_number: str = Query(..., min_length=7)):
+class TrackingRequest(BaseModel):
+    phone_number: str = Field(min_length=7, max_length=32)
+
+
+@router.post("/track/{job_id}")
+async def track_public_job(request: Request, job_id: str, data: TrackingRequest):
+    await enforce_rate_limit(get_db(), request, "track", 60, 900)
     job_id_clean = (job_id or "").strip().upper()
+    phone_number = data.phone_number
+    await enforce_rate_limit(get_db(), request, "track-ticket", 10, 900, job_id_clean)
     db = get_db()
     job = await db.jobs.find_one({"job_id": job_id_clean})
 
-    if not job:
-        # Search by phone if user entered phone number instead of job_id
-        latest = await db.jobs.find({"phone_number": job_id_clean}).sort("created_at", -1).to_list(1)
-        if latest:
-            job = latest[0]
-
-    if not job:
-        raise HTTPException(status_code=404, detail=f"No ticket found matching '{job_id}'")
-
-    # Get staff name if assigned
-    import re
-    if re.sub(r"\D", "", phone_number) != re.sub(r"\D", "", str(job.get("phone_number") or "")):
-        raise HTTPException(404, "Ticket not found")
-
-    staff_name = job.get("assigned_staff_name")
-    if not staff_name and job.get("assigned_staff_id"):
-        s = await db.staff.find_one({"staff_id": job.get("assigned_staff_id")})
-        if s:
-            s = decrypt_fields(s, STAFF_ENCRYPTED_FIELDS)
-            staff_name = s.get("full_name") or s.get("name")
+    phone = re.sub(r"\D", "", phone_number)
+    if not job or len(phone) < 7 or phone != re.sub(r"\D", "", str(job.get("phone_number") or "")):
+        raise HTTPException(status_code=404, detail="Ticket or mobile number did not match")
 
     return {
         "job_id": job["job_id"],
-        "customer_name": job.get("customer_name"),
         "work_type": job.get("work_type"),
-        "complaint": job.get("complaint"),
-        "priority": job.get("priority"),
         "status": job.get("status", "pending"),
-        "assigned_staff_name": staff_name or "Awaiting Technician Assignment",
-        "location": job.get("location"),
+        "is_assigned": bool(job.get("assigned_staff_id") or job.get("additional_staff_ids")),
         "created_at": job.get("created_at"),
-        "updated_at": job.get("updated_at"),
         "completed_at": job.get("completed_at"),
     }
 

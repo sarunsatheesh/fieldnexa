@@ -9,6 +9,13 @@ from ..database import get_db
 router = APIRouter(prefix="/export", tags=["Export"])
 
 
+def _write_csv(output, rows):
+    columns = list(dict.fromkeys(key for row in rows for key in row))
+    writer = csv.DictWriter(output, fieldnames=columns)
+    writer.writerow(_csv_row({key: key for key in columns}))
+    writer.writerows(_csv_row(row) for row in rows)
+
+
 def _csv_row(row: dict) -> dict:
     clean = {}
     for key, value in row.items():
@@ -25,9 +32,7 @@ async def export_jobs_csv(_=Depends(require_admin)):
 
     output = io.StringIO()
     if jobs:
-        writer = csv.DictWriter(output, fieldnames=jobs[0].keys())
-        writer.writeheader()
-        writer.writerows(_csv_row(row) for row in jobs)
+        _write_csv(output, jobs)
 
     output.seek(0)
     return StreamingResponse(
@@ -44,9 +49,7 @@ async def export_customers_csv(_=Depends(require_admin)):
 
     output = io.StringIO()
     if customers:
-        writer = csv.DictWriter(output, fieldnames=customers[0].keys())
-        writer.writeheader()
-        writer.writerows(_csv_row(row) for row in customers)
+        _write_csv(output, customers)
 
     output.seek(0)
     return StreamingResponse(
@@ -63,9 +66,7 @@ async def export_billing_csv(_=Depends(require_admin)):
 
     output = io.StringIO()
     if billing:
-        writer = csv.DictWriter(output, fieldnames=billing[0].keys())
-        writer.writeheader()
-        writer.writerows(_csv_row(row) for row in billing)
+        _write_csv(output, billing)
 
     output.seek(0)
     return StreamingResponse(
@@ -82,9 +83,7 @@ async def export_attendance_csv(_=Depends(require_admin)):
 
     output = io.StringIO()
     if records:
-        writer = csv.DictWriter(output, fieldnames=records[0].keys())
-        writer.writeheader()
-        writer.writerows(_csv_row(row) for row in records)
+        _write_csv(output, records)
 
     output.seek(0)
     return StreamingResponse(

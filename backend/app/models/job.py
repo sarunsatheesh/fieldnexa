@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List
 from enum import Enum
 
@@ -18,6 +18,9 @@ class JobPriority(str, Enum):
 
 
 class JobCreate(BaseModel):
+    customer_id: Optional[str] = None
+    branch_id: Optional[str] = None
+    is_small_job: bool = False
     # Customer fields (auto-dedup by phone number)
     customer_name: str
     customer_nickname: Optional[str] = Field(None, max_length=80)
@@ -65,7 +68,35 @@ class JobRejectRequest(BaseModel):
     remark: str
 
 
+class NeededMaterial(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    quantity: float = Field(gt=0, le=100000, allow_inf_nan=False)
+    unit: str = Field(min_length=1, max_length=30)
+    notes: str = Field(default="", max_length=500)
+
+    @field_validator("name", "unit", mode="before")
+    @classmethod
+    def trim_required(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class SiteMaterialsUpdate(BaseModel):
+    revision: int = Field(ge=0)
+    items: list[NeededMaterial] = Field(max_length=50)
+
+
+class SiteMaterials(SiteMaterialsUpdate):
+    updated_at: str
+    updated_by: str
+
+
 class JobResponse(BaseModel):
+    site_materials: Optional[SiteMaterials] = None
+    latest_customer_call: Optional[dict] = None
+    customer_callback: Optional[dict] = None
+    branch_id: Optional[str] = None
+    branch_name: Optional[str] = None
+    is_small_job: bool = False
     amc_coverage: Optional[dict] = None
     job_id: str
     customer_id: str

@@ -1,38 +1,42 @@
 from fastapi import APIRouter, HTTPException, Depends, Query
 from typing import List, Optional
-from ..models.customer import CustomerCreate, CustomerUpdate, CustomerResponse
+import re
+from uuid import uuid4
+from ..models.customer import BranchCreate, CustomerBranch, CustomerCreate, CustomerUpdate, CustomerResponse
 from ..auth.utils import require_admin, require_admin_or_manager, require_any
 from ..database import get_db
-from ..utils.id_generator import generate_customer_id, make_customer_key
-from ..utils.timezone import now_ist_str, today_ist_str
+from ..utils.id_generator import make_customer_key
+from ..utils.customer_records import ensure_customer, _format_customer
+from ..utils.timezone import now_ist_str
 from ..utils.warranty import warranty_details
 
 router = APIRouter(prefix="/customers", tags=["Customers"])
 
 
-def _format_customer(c: dict) -> dict:
-    return {
-        "customer_id": c["customer_id"],
-        "customer_name": c["customer_name"],
-        "nickname": c.get("nickname") or None,
-        "phone_number": c["phone_number"],
-        "alternative_phone_number": c.get("alternative_phone_number"),
-        "location": c.get("location"),
-        "map_location": c.get("map_location"),
-        "site_type": c.get("site_type"),
-        "first_request_date": c.get("first_request_date"),
-        "latest_request_date": c.get("latest_request_date"),
-        "total_jobs": c.get("total_jobs", 0),
-        "receive_notifications": c.get("receive_notifications", True),
-        "customer_key": c["customer_key"],
-    }
+@router.post("/{customer_id}/branches", response_model=CustomerBranch, status_code=201)
+async def add_branch(customer_id: str, data: BranchCreate, _=Depends(require_admin)):
+    branch = {**data.model_dump(), "name": data.name.strip(), "location": data.location.strip(), "branch_id": uuid4().hex}
+    if not branch["name"] or not branch["location"]:
+        raise HTTPException(400, "Branch name and service address are required")
+    db = get_db()
+    result = await db.customers.update_one(
+        {"customer_id": customer_id, "branches.99": {"$exists": False}},
+        {"$push": {"branches": branch}},
+    )
+    if not result.matched_count:
+        if not await db.customers.find_one({"customer_id": customer_id}):
+            raise HTTPException(404, "Customer not found")
+        raise HTTPException(409, "Customer branch limit reached")
+    return branch
+
+
 
 
 @router.get("/", response_model=List[CustomerResponse])
 async def list_customers(
-    search: Optional[str] = Query(None),
-    skip: int = 0,
-    limit: int = 50,
+    search: Optional[str] = Query(None, max_length=200),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=1000),
     _=Depends(require_admin_or_manager)
 ):
     db = get_db()
@@ -49,35 +53,7 @@ async def list_customers(
 
 @router.post("/", response_model=CustomerResponse)
 async def create_or_get_customer(data: CustomerCreate, _=Depends(require_admin)):
-    db = get_db()
-    customer_key = make_customer_key(data.phone_number, data.customer_name)
-
-    existing = await db.customers.find_one({"customer_key": customer_key})
-    if existing:
-        if data.nickname is not None and data.nickname.strip() != (existing.get("nickname") or ""):
-            nickname = data.nickname.strip()
-            await db.customers.update_one({"customer_id": existing["customer_id"]}, {"$set": {"nickname": nickname}})
-            await db.jobs.update_many({"customer_id": existing["customer_id"]}, {"$set": {"customer_nickname": nickname}})
-            existing["nickname"] = nickname
-        return _format_customer(existing)
-
-    customer_doc = {
-        "customer_id": generate_customer_id(),
-        "customer_name": data.customer_name,
-        "nickname": (data.nickname or "").strip(),
-        "phone_number": data.phone_number,
-        "alternative_phone_number": data.alternative_phone_number,
-        "location": data.location,
-        "map_location": data.map_location,
-        "site_type": data.site_type,
-        "first_request_date": today_ist_str(),
-        "latest_request_date": today_ist_str(),
-        "total_jobs": 0,
-        "receive_notifications": data.receive_notifications if data.receive_notifications is not None else True,
-        "customer_key": customer_key,
-    }
-    await db.customers.insert_one(customer_doc)
-    return _format_customer(customer_doc)
+    return await ensure_customer(get_db(), data)
 
 
 @router.get("/{customer_id}", response_model=CustomerResponse)
@@ -93,7 +69,7 @@ async def get_customer(customer_id: str, _=Depends(require_admin_or_manager)):
 async def get_customer_jobs(customer_id: str, _=Depends(require_admin_or_manager)):
     db = get_db()
     jobs = await db.jobs.find({"customer_id": customer_id}).to_list(200)
-    return [{"job_id": j["job_id"], "work_type": j["work_type"], "status": j["status"],
+    return [{"job_id": j["job_id"], "branch_name": j.get("branch_name"), "branch_id": j.get("branch_id"), "work_type": j["work_type"], "status": j["status"],
              "service_request_date": j["service_request_date"], "priority": j["priority"]}
             for j in jobs]
 

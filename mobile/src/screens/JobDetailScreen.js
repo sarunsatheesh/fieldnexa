@@ -22,6 +22,12 @@ import { jobsApi, updatesApi, billingApi, inventoryApi, API_BASE_URL } from '../
 import { formatDate } from '../utils/dateFormat';
 import { useAuth } from '../context/AuthContext';
 import AmcPanel from '../components/AmcPanel';
+import SiteMaterials from '../components/SiteMaterials';
+
+const CALL_OUTCOMES = {
+  confirmed: 'Visit Confirmed', available: 'Available, Not Confirmed',
+  callback: 'Call Back Requested', no_answer: 'No Answer', reschedule: 'Visit Needs Rescheduling',
+};
 import { colors, spacing, radius, useTheme } from '../theme';
 import { callPhone, openJobMap } from '../utils/contactActions';
 import storage from '../utils/storage';
@@ -69,16 +75,86 @@ export default function JobDetailScreen({ route }) {
   const { user } = useAuth();
 
   const [job, setJob] = useState(null);
+  const [callDraft, setCallDraft] = useState(null);
+  const [callSaving, setCallSaving] = useState(false);
+  const openCallLog = () => setCallDraft({ outcome: '', date: '', time: '', notes: '' });
+  const saveCall = async () => {
+    if (!callDraft?.outcome || callSaving) return;
+    setCallSaving(true);
+    try {
+      await updatesApi.addCustomerCall(jobId, { ...callDraft, date: callDraft.date.trim() || null, time: callDraft.time.trim() || null });
+      setCallDraft(null);
+      await load();
+    } catch (error) {
+      const detail = error.response?.data?.detail;
+      Alert.alert('Could not save call', typeof detail === 'string' ? detail : 'Check the date (YYYY-MM-DD) and time (HH:MM, IST) and retry.');
+    } finally { setCallSaving(false); }
+  };
   const [updates, setUpdates] = useState([]);
   const [customerHistory, setCustomerHistory] = useState([]);
   const [showCustomerHistory, setShowCustomerHistory] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [visitNote, setVisitNote] = useState('');
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [labour, setLabour] = useState(null);
+  const [labourHours, setLabourHours] = useState('');
+  const [travelKm, setTravelKm] = useState('');
+  const [labourBusy, setLabourBusy] = useState(false);
+
+  useEffect(() => {
+    if (user?.role !== 'technician') return;
+    let active = true;
+    setLabour(null);
+    jobsApi.myLabour(jobId).then(({ data }) => {
+      if (!active) return;
+      setLabour(data);
+      setLabourHours(data.hours == null ? '' : String(data.hours));
+      setTravelKm(data.travel_km == null ? '' : String(data.travel_km));
+    }).catch(() => { if (active) setLabour({ unavailable: true }); });
+    return () => { active = false; };
+  }, [jobId, user?.role]);
+
+  const saveLabourHours = async () => {
+    if (labourBusy) return;
+    const hours = Number(labourHours);
+    const km = travelKm.trim() === '' ? null : Number(travelKm);
+    if (!labourHours.trim() || !Number.isFinite(hours) || hours < 0 || hours > 1000) {
+      Alert.alert('Invalid hours', 'Enter your total hours on this job, from 0 to 1000.');
+      return;
+    }
+    if (km != null && (!Number.isFinite(km) || km < 0 || km > 10000)) {
+      Alert.alert('Invalid distance', 'Enter the total kilometres for this job, from 0 to 10000.');
+      return;
+    }
+    setLabourBusy(true);
+    try {
+      await jobsApi.saveLabour(jobId, user.staff_id, { hours, travel_km: km });
+      setLabour({ hours, travel_km: km });
+    } catch (error) {
+      Alert.alert('Could not save hours', error.response?.data?.detail || 'Please try again.');
+    } finally {
+      setLabourBusy(false);
+    }
+  };
+
+  const saveVisitNote = async () => {
+    if (noteSaving || !visitNote.trim()) return;
+    setNoteSaving(true);
+    try {
+      const { data } = await updatesApi.addVisitNote(jobId, visitNote.trim());
+      setUpdates(previous => [data, ...previous.filter(update => update.update_id !== data.update_id)]);
+      setVisitNote('');
+    } catch (error) {
+      Alert.alert('Unable to save visit note', error.response?.data?.detail || 'Please try again. Your note has been kept.');
+    } finally { setNoteSaving(false); }
+  };
   const [actionSaving, setActionSaving] = useState(false);
   const [invoiceBusy, setInvoiceBusy] = useState(false);
 
   const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [bill, setBill] = useState(undefined);
   const [showBillingModal, setShowBillingModal] = useState(false);
   const [showScannerModal, setShowScannerModal] = useState(false);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
@@ -101,20 +177,13 @@ export default function JobDetailScreen({ route }) {
     issues_faced: '',
     learning_notes: '',
     learning_category: 'CCTV',
-    expense: '0',
-    service_charge: '0',
-    collected_amount: '0',
     inventory_used: [],
     manual_inventory_items: [],
   });
 
   const [billingForm, setBillingForm] = useState({
-    invoice_amount: '0',
+    service_amount: '0',
     expense: '0',
-    material_amount: '0',
-    collected_amount: '0',
-    payment_mode: 'cash',
-    payment_id: '',
   });
 
   const isAdmin = user?.role === 'admin';
@@ -125,6 +194,9 @@ export default function JobDetailScreen({ route }) {
       const jobRes = await jobsApi.get(jobId);
       if (!isCurrent()) return;
       setJob(jobRes.data);
+      if (isAdmin) await billingApi.list({ job_id: jobId }).then(({ data }) => {
+        if (isCurrent()) setBill(data.find(row => row.job_id === jobId) || null);
+      }).catch(() => {});
       setLoadError('');
       try {
         const updatesRes = await updatesApi.getJobUpdates(jobId);
@@ -157,7 +229,7 @@ export default function JobDetailScreen({ route }) {
 
   const loadInventorySuggestions = async () => {
     try {
-      const res = await inventoryApi.list();
+      const res = await inventoryApi.list({ available_only: true });
       setInventorySuggestions(Array.isArray(res.data) ? res.data : []);
     } catch (error) {
       console.warn('Inventory suggestions failed', error);
@@ -171,9 +243,6 @@ export default function JobDetailScreen({ route }) {
       issues_faced: '',
       learning_notes: '',
       learning_category: 'CCTV',
-      expense: '0',
-      service_charge: '0',
-      collected_amount: '0',
       inventory_used: [],
       manual_inventory_items: [],
     });
@@ -223,16 +292,29 @@ export default function JobDetailScreen({ route }) {
   };
 
   const submitUpdate = async () => {
+    if (saving) return;
+    const workEvent = hasOpenVisit && ['pending', 'complete'].includes(updateForm.status) ? 'end_work' : null;
+    if (workEvent && updateForm.status === 'pending' && !updateForm.visit_notes.trim()) {
+      Alert.alert('Visit note required', 'Enter why work is still pending before ending the visit.');
+      return;
+    }
     setSaving(true);
     try {
       let location = null;
       try {
         location = await getCurrentLocation();
       } catch (err) {
-        console.warn("Could not get location for update", err);
+        if (workEvent) {
+          const proceed = await new Promise(resolve => Alert.alert(
+            'End location unavailable',
+            'End the visit without GPS? The end time will be saved, but the location and onward routed distance will be unavailable.',
+            [{ text: 'Try Again', style: 'cancel', onPress: () => resolve(false) }, { text: 'End Without GPS', onPress: () => resolve(true) }],
+            { cancelable: false },
+          ));
+          if (!proceed) return;
+        }
       }
       
-      const workEvent = updateForm.status === 'complete' ? 'end_work' : null;
 
       await updatesApi.create({
         job_id: jobId,
@@ -243,9 +325,6 @@ export default function JobDetailScreen({ route }) {
         issues_faced: updateForm.issues_faced,
         learning_notes: updateForm.learning_notes,
         learning_category: updateForm.learning_notes ? updateForm.learning_category : null,
-        expense: parseFloat(updateForm.expense) || 0,
-        service_charge: parseFloat(updateForm.service_charge) || 0,
-        collected_amount: parseFloat(updateForm.collected_amount) || 0,
         inventory_used: updateForm.inventory_used.map((item) => ({
           barcode: item.barcode,
           serial_number: item.serial_number || null,
@@ -279,16 +358,14 @@ export default function JobDetailScreen({ route }) {
   const submitBilling = async () => {
     setSaving(true);
     try {
-      await billingApi.create({
+      const { data } = await billingApi.create({
         job_id: jobId,
-        invoice_amount: parseFloat(billingForm.invoice_amount) || 0,
-        expense: parseFloat(billingForm.expense) || 0,
-        material_amount: parseFloat(billingForm.material_amount) || 0,
-        collected_amount: parseFloat(billingForm.collected_amount) || 0,
-        payment_mode: billingForm.payment_mode,
-        payment_id: billingForm.payment_id,
+        invoice_amount: 0,
+        service_amount: Number(billingForm.service_amount || 0),
+        expense: Number(billingForm.expense || 0),
       });
       await load();
+      setBill(data);
       setShowBillingModal(false);
       Alert.alert('Success', 'Billing completed');
     } catch (error) {
@@ -307,7 +384,7 @@ export default function JobDetailScreen({ route }) {
     }
     setSearchingItem(true);
     try {
-      const res = await inventoryApi.search(model, serial);
+      const res = await inventoryApi.search(model, serial, true);
       const matches = Array.isArray(res.data?.matches) ? res.data.matches : [];
       if (matches.length > 0) {
         setFoundItem(null);
@@ -528,10 +605,12 @@ export default function JobDetailScreen({ route }) {
     </View>
   );
 
-  const canWorkActions = !isAdmin && job.status !== 'cancelled' && job.status !== 'complete';
-  const hasStarted = !!job.work_started_at || job.status === 'in_progress';
-  const canStartWork = canWorkActions && !hasStarted;
-  const canUpdateStatus = canWorkActions && job.status === 'in_progress';
+  const canWorkActions = user?.role === 'technician' && job.status !== 'cancelled' && job.status !== 'complete';
+  const lastVisitEvent = updates.filter(update => update.assigned_staff_id === user?.staff_id && ['start_work', 'end_work'].includes(update.work_event))
+    .reduce((latest, update) => !latest || Date.parse(update.update_time) > Date.parse(latest.update_time) ? update : latest, null);
+  const hasOpenVisit = lastVisitEvent?.work_event === 'start_work';
+  const canStartWork = canWorkActions && !hasOpenVisit;
+  const canUpdateStatus = canWorkActions && hasOpenVisit;
 
   const requestCustomerFeedback = async () => {
     try {
@@ -562,6 +641,7 @@ export default function JobDetailScreen({ route }) {
         <AmcPanel key={jobId} job={job} styles={styles} />
         <Text style={styles.sectionTitle}>Customer Details</Text>
         <InfoRow styles={styles} label="Name" value={job.customer_name} />
+        {!!job.branch_name && <InfoRow styles={styles} label="Service Branch" value={job.branch_name} />}
         {!!job.customer_nickname && <InfoRow styles={styles} label="Nickname" value={job.customer_nickname} />}
         <InfoRow styles={styles} label="Phone" value={job.phone_number} />
         <InfoRow styles={styles} label="Location" value={job.location || '-'} />
@@ -570,7 +650,11 @@ export default function JobDetailScreen({ route }) {
         <View style={styles.contactActions}>
           <TouchableOpacity
             style={[styles.contactBtn, { borderColor: colors.success, backgroundColor: colors.successDim }]}
-            onPress={() => callPhone(job.phone_number)}
+            onPress={async () => {
+              try {
+                if (await callPhone(job.phone_number) && user?.role === 'technician') openCallLog();
+              } catch { Alert.alert('Cannot call', 'The phone dialer could not open.'); }
+            }}
           >
             <Icon name="call" size={20} color={colors.success} /><Text style={[styles.contactBtnText, { color: colors.success }]}>Call Customer</Text>
           </TouchableOpacity>
@@ -601,9 +685,14 @@ export default function JobDetailScreen({ route }) {
         <InfoRow styles={styles} label="Priority" value={job.priority} />
         <InfoRow styles={styles} label="Scheduled" value={formatDate(job.scheduled_date)} />
         <InfoRow styles={styles} label="Preferred Time" value={job.preferred_time || '-'} />
+        {job.customer_callback?.at && <InfoRow styles={styles} label="Next Customer Callback" value={formatDateTime(job.customer_callback.at)} />}
+        {job.latest_customer_call && <InfoRow styles={styles} label="Latest Call" value={[CALL_OUTCOMES[job.latest_customer_call.outcome], job.latest_customer_call.at && formatDateTime(job.latest_customer_call.at)].filter(Boolean).join(' · ')} />}
+        {user?.role === 'technician' && <TouchableOpacity style={styles.updateBtn} onPress={openCallLog}><Text style={styles.updateBtnText}>Log Customer Call</Text></TouchableOpacity>}
         {job.complaint ? <Text style={styles.complaint}>{job.complaint}</Text> : null}
       </View>
 
+      <SiteMaterials key={jobId} job={job} styles={styles} onSaved={sheet => setJob(current => ({ ...current, site_materials: sheet }))}
+        editable={user?.role === 'technician' && job.status !== 'cancelled'} />
       <View style={styles.invoiceActions}>
         <TouchableOpacity style={styles.invoiceBtn} onPress={() => shareInvoice(false)} disabled={invoiceBusy}>
           <Text style={styles.invoiceBtnText}>{invoiceBusy ? 'Preparing...' : 'Download Invoice'}</Text>
@@ -628,28 +717,54 @@ export default function JobDetailScreen({ route }) {
           )}
 
           {canUpdateStatus && (
+            <>
+            <TouchableOpacity style={styles.updateBtn} onPress={() => {
+              setUpdateForm(prev => ({ ...prev, status: 'pending' }));
+              setShowUpdateModal(true);
+              loadInventorySuggestions();
+            }}>
+              <Text style={styles.updateBtnText}>End Visit · Work Pending</Text>
+            </TouchableOpacity>
             <TouchableOpacity
               style={styles.updateBtn}
               onPress={() => {
+                setUpdateForm(prev => ({ ...prev, status: 'complete' }));
                 setShowUpdateModal(true);
                 loadInventorySuggestions();
               }}
             >
-              <Text style={styles.updateBtnText}>Update Status</Text>
+              <Text style={styles.updateBtnText}>End Visit · Job Complete</Text>
             </TouchableOpacity>
+            </>
           )}
 
-          {isAdmin && (
-            <TouchableOpacity
-              style={[styles.updateBtn, { backgroundColor: colors.success, borderColor: colors.success }]}
-              onPress={() => setShowBillingModal(true)}
-            >
-              <Text style={[styles.updateBtnText, { color: '#fff' }]}>Complete and Bill</Text>
-            </TouchableOpacity>
-          )}
+
         </View>
       )}
 
+      {user?.role === 'technician' && labour && job.status !== 'cancelled' && <View style={styles.card}>
+        <Text style={styles.sectionTitle}>My Hours &amp; Travel</Text>
+        {labour.unavailable ? <Text style={styles.updateNotes}>Hours could not be loaded.</Text> : <>
+          <Text style={styles.updateNotes}>{labour.locked ? 'Confirmed by admin' : labour.hours == null ? 'Not recorded' : `Saved: ${labour.hours} hours`}</Text>
+          {labour.travel_km != null && <Text style={styles.updateNotes}>Recorded travel: {labour.travel_km} km</Text>}
+          {!labour.locked && <>
+            <TextInput style={styles.input} accessibilityLabel="Total hours on this job" placeholder="Total hours across all visits" keyboardType="decimal-pad" value={labourHours} onChangeText={setLabourHours} />
+            <TextInput style={styles.input} accessibilityLabel="Total travel kilometres on this job" placeholder="Total travel across all visits (km)" keyboardType="decimal-pad" value={travelKm} onChangeText={setTravelKm} />
+            <TouchableOpacity style={styles.updateBtn} disabled={labourBusy} onPress={saveLabourHours}>
+              <Text style={styles.updateBtnText}>{labourBusy ? 'Saving...' : 'Save Hours & Travel'}</Text>
+            </TouchableOpacity>
+          </>}
+        </>}
+      </View>}
+      {isAdmin && job.status === 'complete' && bill === null && <TouchableOpacity style={styles.updateBtn} onPress={() => setShowBillingModal(true)}>
+        <Text style={styles.updateBtnText}>Create Bill</Text>
+      </TouchableOpacity>}
+      {isAdmin && job.status === 'complete' && bill === null && <Text style={styles.updateMeta}>Not Billed</Text>}
+      {isAdmin && bill && <View style={styles.card}>
+        <Text style={styles.sectionTitle}>{Number(bill.invoice_amount) <= 0 ? (Number(bill.collected_amount) > 0 ? 'Unbilled Collection' : 'No Payment Due') : Number(bill.collected_amount) >= Number(bill.invoice_amount) ? 'Fully Paid' : Number(bill.collected_amount) > 0 ? 'Partially Paid' : 'Unpaid'}</Text>
+        <Text style={styles.updateNotes}>Billed: Rs {bill.invoice_amount} | Received: Rs {bill.collected_amount || 0} | Due: Rs {Math.max(0, Number(bill.invoice_amount) - Number(bill.collected_amount || 0)).toFixed(2)}</Text>
+        <Text style={styles.updateMeta}>{bill.report_sent_at ? 'Bill Sent' : 'Not Marked Sent'}</Text>
+      </View>}
       {job.status === 'complete' && <View style={styles.card}>
         <Text style={styles.sectionTitle}>Customer Feedback</Text>
         {job.customer_rating != null ? <>
@@ -710,7 +825,13 @@ export default function JobDetailScreen({ route }) {
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Updates ({updates.length})</Text>
+        <Text style={styles.sectionTitle}>Visit Notes & Updates ({updates.length})</Text>
+        {['admin', 'manager', 'technician'].includes(user?.role) && <View>
+          <TextInput accessibilityLabel="Additional visit note" placeholder="Add a visit note" placeholderTextColor={colors.textMuted} style={styles.input} multiline maxLength={5000} editable={!noteSaving} value={visitNote} onChangeText={setVisitNote} />
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Save visit note" style={styles.updateBtn} disabled={noteSaving || !visitNote.trim()} onPress={saveVisitNote}>
+            <Text style={styles.updateBtnText}>{noteSaving ? 'Saving...' : 'Add Visit Note'}</Text>
+          </TouchableOpacity>
+        </View>}
         {updates.map((update) => (
           <View key={update.update_id} style={styles.updateItem}>
             <Text style={styles.updateStaff}>{update.staff_name}</Text>
@@ -720,13 +841,17 @@ export default function JobDetailScreen({ route }) {
               </Text>
             </View>
 
-            {update.work_event ? (
+            {update.customer_call && <Text style={styles.updateNotes}>
+              {CALL_OUTCOMES[update.customer_call.outcome]}{update.customer_call.at ? ` · ${formatDateTime(update.customer_call.at)}` : ''}{update.customer_call.notes ? ` · ${update.customer_call.notes}` : ''}
+            </Text>}
+            {update.work_event && !update.customer_call ? (
               <Text style={styles.updateMeta}>
-                Event: {update.work_event === 'start_work' ? 'Start Work' : update.work_event === 'end_work' ? 'End Work' : update.work_event}
+                Event: {update.work_event === 'start_work' ? 'Start Work' : update.work_event === 'end_work' ? (update.status === 'pending' ? 'Visit Ended · Work Pending' : 'End Work') : update.work_event}
+                {update.work_event === 'end_work' && !update.location ? ' · End location missing' : ''}
               </Text>
             ) : null}
             {update.location ? <Text style={styles.updateMeta}>Location: {formatLocation(update.location)}</Text> : null}
-            {update.visit_notes ? <Text style={styles.updateNotes}>{update.visit_notes}</Text> : null}
+            {update.visit_notes ? <Text style={styles.updateNotes}>Visit note: {update.visit_notes}</Text> : null}
             {update.issues_faced ? <Text style={[styles.updateNotes, { color: colors.danger }]}>Issues: {update.issues_faced}</Text> : null}
             {update.admin_reply ? <Text style={styles.adminReply}>Admin reply: {update.admin_reply}</Text> : null}
             {update.learning_notes ? (
@@ -777,6 +902,26 @@ export default function JobDetailScreen({ route }) {
         {updates.length === 0 ? <Text style={styles.noUpdates}>No updates yet</Text> : null}
       </View>
 
+      <Modal visible={!!callDraft} animationType="slide" transparent onRequestClose={() => { if (!callSaving) setCallDraft(null); }}>
+        <View style={styles.modalOverlay}><View style={styles.modalSheet}>
+          {callDraft && <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+            <Text style={styles.modalTitle}>Log Customer Call</Text>
+            {Object.entries(CALL_OUTCOMES).map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="radio"
+              accessibilityState={{ checked: callDraft.outcome === value }} style={styles.updateBtn}
+              disabled={callSaving} onPress={() => setCallDraft(prev => ({ ...prev, outcome: value }))}>
+              <Text style={styles.updateBtnText}>{callDraft.outcome === value ? 'Selected: ' : ''}{label}</Text>
+            </TouchableOpacity>)}
+            <Text style={styles.label}>Date (YYYY-MM-DD)</Text>
+            <TextInput style={styles.input} accessibilityLabel="Call action date" value={callDraft.date} editable={!callSaving} onChangeText={date => setCallDraft(prev => ({ ...prev, date }))} />
+            <Text style={styles.label}>Time (HH:MM, IST)</Text>
+            <TextInput style={styles.input} accessibilityLabel="Call action time in IST" value={callDraft.time} editable={!callSaving} onChangeText={time => setCallDraft(prev => ({ ...prev, time }))} />
+            <Text style={styles.label}>Call remarks</Text>
+            <TextInput style={styles.input} accessibilityLabel="Call remarks" multiline maxLength={1000} value={callDraft.notes} editable={!callSaving} onChangeText={notes => setCallDraft(prev => ({ ...prev, notes }))} />
+            <TouchableOpacity style={styles.updateBtn} disabled={callSaving || !callDraft.outcome} onPress={saveCall}><Text style={styles.updateBtnText}>{callSaving ? 'Saving...' : 'Save Call'}</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.cancelBtn} disabled={callSaving} onPress={() => setCallDraft(null)}><Text style={styles.updateBtnText}>Cancel</Text></TouchableOpacity>
+          </ScrollView>}
+        </View></View>
+      </Modal>
       <Modal visible={showUpdateModal} animationType="slide" transparent onRequestClose={() => setShowUpdateModal(false)}>
         <KeyboardAvoidingView
           style={styles.modalOverlay}
@@ -857,39 +1002,6 @@ export default function JobDetailScreen({ route }) {
                 placeholder="New method, product knowledge, diagnosis, or customer handling learned"
                 placeholderTextColor={colors.textMuted}
                 multiline
-              />
-            </View>
-
-            <Text style={styles.label}>Amount Collected (Rs)</Text>
-            <TextInput
-              style={styles.input}
-              value={updateForm.collected_amount}
-              onChangeText={(text) => setUpdateForm((prev) => ({ ...prev, collected_amount: text }))}
-              keyboardType="numeric"
-              placeholder="0"
-              placeholderTextColor={colors.textMuted}
-            />
-
-            <Text style={styles.label}>Expense (Rs)</Text>
-            <TextInput
-              style={styles.input}
-              value={updateForm.expense}
-              onChangeText={(text) => setUpdateForm((prev) => ({ ...prev, expense: text }))}
-              keyboardType="numeric"
-              placeholder="0"
-              placeholderTextColor={colors.textMuted}
-            />
-
-            <View style={styles.subCard}>
-              <Text style={styles.sectionTitle}>Service Charge</Text>
-              <Text style={styles.label}>Service Charge (Rs)</Text>
-              <TextInput
-                style={styles.input}
-                value={updateForm.service_charge}
-                onChangeText={(text) => setUpdateForm((prev) => ({ ...prev, service_charge: text }))}
-                keyboardType="numeric"
-                placeholder="0"
-                placeholderTextColor={colors.textMuted}
               />
             </View>
 
@@ -1141,12 +1253,11 @@ export default function JobDetailScreen({ route }) {
               contentContainerStyle={styles.modalContent}
               keyboardShouldPersistTaps="handled"
             >
-            <Text style={styles.modalTitle}>Create Billing</Text>
+            <Text style={styles.modalTitle}>Create Bill</Text>
+            {(job.inventory_used || []).map((item, index) => <Text key={item._id || index} style={styles.updateNotes}>{item.quantity_used} x {item.item_name || item.barcode} | Rs {Number(item.unit_selling_price || 0).toFixed(2)} each</Text>)}
             {[
-              ['Invoice Amount (Rs)', 'invoice_amount'],
-              ['Expense (Rs)', 'expense'],
-              ['Material Amount (Rs)', 'material_amount'],
-              ['Collected Amount (Rs)', 'collected_amount'],
+              ['Other charges (Rs)', 'service_amount'],
+              ['Internal expense (Rs)', 'expense'],
             ].map(([label, field]) => (
               <React.Fragment key={field}>
                 <Text style={styles.label}>{label}</Text>
@@ -1159,43 +1270,9 @@ export default function JobDetailScreen({ route }) {
                 />
               </React.Fragment>
             ))}
-            <Text style={styles.label}>Payment Mode</Text>
-            <View style={styles.statusPicker}>
-              {['cash', 'upi', 'bank_transfer', 'cheque', 'card'].map((mode) => (
-                <TouchableOpacity
-                  key={mode}
-                  style={[
-                    styles.statusOpt,
-                    billingForm.payment_mode === mode && {
-                      backgroundColor: colors.accentDim,
-                      borderColor: colors.accent,
-                    },
-                  ]}
-                  onPress={() => setBillingForm((prev) => ({ ...prev, payment_mode: mode }))}
-                >
-                  <Text
-                    style={[
-                      styles.statusOptText,
-                      billingForm.payment_mode === mode && { color: colors.accent },
-                    ]}
-                  >
-                    {mode}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <Text style={styles.label}>Payment Reference</Text>
-            <TextInput
-              style={styles.input}
-              value={billingForm.payment_id}
-              onChangeText={(text) => setBillingForm((prev) => ({ ...prev, payment_id: text }))}
-              placeholder="UPI ref / cheque / txn id"
-              placeholderTextColor={colors.textMuted}
-            />
-
             <View style={styles.modalBtns}>
               <TouchableOpacity style={[styles.saveBtn, styles.saveBtnStacked, { backgroundColor: colors.success }]} onPress={submitBilling} disabled={saving}>
-                {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveBtnText}>Complete</Text>}
+                {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveBtnText} >Save Bill</Text>}
               </TouchableOpacity>
               <TouchableOpacity style={styles.cancelBtn} onPress={() => setShowBillingModal(false)}>
                 <Text style={styles.cancelBtnText}>Cancel</Text>

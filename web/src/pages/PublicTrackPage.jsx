@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { publicApi } from '../api';
-import { MdSearch, MdCheckCircle, MdSchedule, MdBuild, MdPerson, MdLocationOn, MdHome } from 'react-icons/md';
+import { MdSearch, MdCheckCircle, MdSchedule, MdBuild, MdHome } from 'react-icons/md';
 import { formatDateTime } from '../utils/dateFormat';
 import { serviceProgress } from '../utils/serviceProgress';
 
@@ -160,28 +160,10 @@ export default function PublicTrackPage() {
             {/* Ticket Details */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <MdPerson style={{ color: 'var(--color-primary)', fontSize: '1.2rem' }} />
-                <div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Customer Name</div>
-                  <div style={{ fontWeight: 600 }}>{job.customer_name}</div>
-                </div>
-              </div>
-
-              {job.location && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <MdLocationOn style={{ color: 'var(--color-primary)', fontSize: '1.2rem' }} />
-                  <div>
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Service Location</div>
-                    <div style={{ fontWeight: 600 }}>{job.location}</div>
-                  </div>
-                </div>
-              )}
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <MdBuild style={{ color: 'var(--color-primary)', fontSize: '1.2rem' }} />
                 <div>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Assigned Technician</div>
-                  <div style={{ fontWeight: 600 }}>{job.assigned_staff_name}</div>
+                  <div style={{ fontWeight: 600 }}>{job.is_assigned ? 'Assigned' : 'Awaiting assignment'}</div>
                 </div>
               </div>
 
@@ -193,14 +175,7 @@ export default function PublicTrackPage() {
                 </div>
               </div>
 
-              {job.complaint && (
-                <div style={{ marginTop: 8, background: 'var(--bg-primary)', padding: 14, borderRadius: 8 }}>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 4 }}>Issue Description:</div>
-                  <div style={{ fontSize: '0.9rem', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>
-                    {job.complaint}
-                  </div>
-                </div>
-              )}
+
             </div>
           </div>
         )}

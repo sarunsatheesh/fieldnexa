@@ -1,6 +1,7 @@
 import asyncio
 from datetime import date
 from io import BytesIO
+from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi import HTTPException
 from app.mock_database import MockCollection
@@ -8,11 +9,31 @@ from app.routers import amc, billing
 from app.utils import amc as policy
 
 
+class SessionCollection(MockCollection):
+    """Accept Motor's session argument in these in-memory business-rule tests."""
+    async def find_one(self, *args, session=None, **kwargs):
+        return await super().find_one(*args, **kwargs)
+
+    def find(self, *args, session=None, **kwargs):
+        return super().find(*args, **kwargs)
+
+    async def insert_one(self, *args, session=None, **kwargs):
+        return await super().insert_one(*args, **kwargs)
+
+    async def update_one(self, *args, session=None, **kwargs):
+        result = await super().update_one(*args, **kwargs)
+        result.matched_count = result.modified_count
+        return result
+
+    async def find_one_and_update(self, *args, session=None, **kwargs):
+        return await super().find_one_and_update(*args, **kwargs)
+
+
 class Database:
     def __init__(self):
         self.data = {name: [] for name in ('companies', 'amc_contracts', 'jobs', 'billing', 'customers', 'job_inventory_usage')}
         for name in self.data:
-            setattr(self, name, MockCollection(self, name))
+            setattr(self, name, SessionCollection(self, name))
 
     def save(self):
         pass
@@ -136,10 +157,14 @@ def test_completion_via_billing_applies_benefits_and_pdf(monkeypatch):
 def test_mobile_status_completion_creates_zero_service_bill(monkeypatch):
     from app.routers import updates
     from app.models.daily_update import DailyUpdateCreate
-    from unittest.mock import AsyncMock
     db = setup(monkeypatch)
     db.data['daily_updates'] = []
-    db.daily_updates = MockCollection(db, 'daily_updates')
+    db.daily_updates = SessionCollection(db, 'daily_updates')
+    db.client = MagicMock()
+    session = MagicMock()
+    session.__aenter__.return_value = session
+    db.client.start_session = AsyncMock(return_value=session)
+    monkeypatch.setattr(updates, 'get_db_mode', lambda: 'mongo')
     db.data['jobs'] = [job(1)]
     monkeypatch.setattr(updates, 'get_db', lambda: db)
     monkeypatch.setattr(updates, 'notify_roles', AsyncMock())
@@ -177,6 +202,7 @@ def test_payment_update_keeps_frozen_discount_and_service_waiver(monkeypatch):
     db = setup(monkeypatch)
     bill = policy.price_bill(dict(job_id='J1', billing_id='B', complete_date='2026-10-11',
         service_amount=500, material_amount=2000, expense=0), {'free_service': True, 'product_discount_percent': 10})
+    bill.update(collected_amount=0, report_history=[], report_sent_at=None)
     db.data['billing'] = [bill]
     result = asyncio.run(billing.update_billing('B', billing.BillingCreate(job_id='J1',
         invoice_amount=1800, material_amount=2000, collected_amount=1800)))

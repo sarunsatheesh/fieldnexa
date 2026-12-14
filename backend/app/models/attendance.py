@@ -47,14 +47,16 @@ class DailyAllowanceCreate(BaseModel):
     staff_id: str
     date: Optional[str] = None
     expense_type: AllowanceExpenseType
-    amount: float
+    amount: float = Field(gt=0, allow_inf_nan=False)
     remark: Optional[str] = None
     bill_url: Optional[str] = None
 
 
 class DailyAllowancePayment(BaseModel):
-    allowance_ids: List[str]
-    paid_amount: float
+    payment_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{16,80}$")
+    allowance_ids: List[str] = Field(min_length=1, max_length=500)
+    paid_amount: float = Field(gt=0, allow_inf_nan=False)
+    expected_balance: float = Field(ge=0, allow_inf_nan=False)
     payment_remark: Optional[str] = None
 
 

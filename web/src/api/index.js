@@ -2,7 +2,10 @@ import axios from 'axios';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
+const endpoint = new URL(API_BASE, window.location.origin);
+const cookieSession = endpoint.protocol === 'https:' && endpoint.hostname === window.location.hostname;
 const api = axios.create({
+  withCredentials: cookieSession,
   baseURL: API_BASE,
   timeout: 30000,
 });
@@ -10,7 +13,9 @@ const api = axios.create({
 // Attach JWT token to every request
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
-  if (token) {
+  if (token === 'cookie') {
+    config.headers['X-CSRF-Token'] = localStorage.getItem('session-csrf') || '';
+  } else if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
@@ -21,6 +26,7 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
+      localStorage.removeItem('session-csrf');
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       window.dispatchEvent(new Event('auth:unauthorized'));
@@ -34,7 +40,7 @@ export const authApi = {
   setupStatus: () => api.get('/auth/setup-status'),
   setup: (data) => api.post('/auth/setup', data),
   register: (data) => api.post('/auth/register', data),
-  login: (data) => api.post('/auth/login', data),
+  login: (data) => api.post('/auth/login', data, cookieSession ? { headers: { 'X-Web-Session': 'cookie' } } : {}),
   logout: () => api.post('/auth/logout'),
   me: () => api.get('/auth/me'),
 };
@@ -69,6 +75,7 @@ export const staffApi = {
 
 // Customers
 export const customersApi = {
+  addBranch: (id, data) => api.post(`/customers/${encodeURIComponent(id)}/branches`, data),
   list: (params) => api.get('/customers/', { params }),
   listAll: async (params = {}) => {
     const customers = [];
@@ -90,6 +97,9 @@ export const customersApi = {
 
 // Jobs
 export const jobsApi = {
+  routedTravel: jobId => api.post(`/jobs/${encodeURIComponent(jobId)}/routed-travel`),
+  profitability: jobId => api.get(`/jobs/${encodeURIComponent(jobId)}/profitability`),
+  saveLabour: (jobId, staffId, data) => api.put(`/jobs/${encodeURIComponent(jobId)}/labour/${encodeURIComponent(staffId)}`, data),
   items: (id) => api.get(`/jobs/${id}/items`),
   editItems: (id, data) => api.put(`/jobs/${id}/items`, data),
   list: (params) => api.get('/jobs/', { params }),
@@ -121,6 +131,8 @@ export const updatesApi = {
 
 // Billing
 export const billingApi = {
+  recordPayment: (id, data) => api.post(`/billing/${encodeURIComponent(id)}/payments`, data),
+  markSent: id => api.post(`/billing/${encodeURIComponent(id)}/mark-sent`),
   list: (params) => api.get('/billing/', { params }),
   get: (id) => api.get(`/billing/${id}`),
   create: (data) => api.post('/billing/', data),
@@ -179,8 +191,25 @@ export const exportApi = {
 
 // Inventory
 export const inventoryApi = {
+  warrantyCases: skip => api.get('/inventory/warranty-service/', { params: { skip } }),
+  warrantyLookup: serial => api.get('/inventory/warranty-service/lookup', { params: { serial } }),
+  createWarrantyCase: data => api.post('/inventory/warranty-service/', data),
+  updateWarrantyCase: (id, data) => api.patch(`/inventory/warranty-service/${encodeURIComponent(id)}`, data),
+  extractReceiptPdf: file => {
+    const data = new FormData();
+    data.append('file', file);
+    return api.post('/inventory/receipts/extract-pdf', data);
+  },
+  valuation: () => api.get('/inventory/valuation'),
+  stockControl: barcode => api.get(`/inventory/${encodeURIComponent(barcode)}/stock-control`),
+  countStock: (barcode, data) => api.post(`/inventory/${encodeURIComponent(barcode)}/reconcile`, data),
+  quarantineStock: (barcode, data) => api.post(`/inventory/${encodeURIComponent(barcode)}/quarantine`, data),
+  releaseStock: (barcode, id, data) => api.post(`/inventory/${encodeURIComponent(barcode)}/quarantine/${encodeURIComponent(id)}/release`, data),
+  receipts: () => api.get('/inventory/receipts/'),
+  receiveStock: data => api.post('/inventory/receipts/', data),
+  returnToSupplier: (id, data) => api.post(`/inventory/receipts/${encodeURIComponent(id)}/returns`, data),
   priceHistory: barcode => api.get(`/inventory/${encodeURIComponent(barcode)}/price-history`),
-  list: () => api.get('/inventory/'),
+  list: params => api.get('/inventory/', { params }),
   get: (barcode) => api.get(`/inventory/${encodeURIComponent(barcode)}`),
   summary: () => api.get('/inventory/summary'),
   transactions: (limit=100) => api.get('/inventory/transactions', { params: { limit } }),
@@ -228,7 +257,7 @@ export const publicApi = {
     form.append('file', file);
     return api.post('/public/complaints/photo', form, { headers: { 'Content-Type': 'multipart/form-data' } });
   },
-  track: (jobId, phoneNumber) => api.get(`/public/track/${encodeURIComponent(jobId)}`, { params: { phone_number: phoneNumber } }),
+  track: (jobId, phoneNumber) => api.post(`/public/track/${encodeURIComponent(jobId)}`, { phone_number: phoneNumber }),
   feedback: (jobId, token) => api.get(`/public/feedback/${encodeURIComponent(jobId)}`, { params: { token } }),
   submitFeedback: (jobId, data) => api.post(`/public/feedback/${encodeURIComponent(jobId)}`, data),
 };
@@ -257,7 +286,8 @@ export const superAdminApi = {
     const response = await fetch(
       `${API_BASE}/super-admin/export/${type}`,
       {
-        headers: { Authorization: `Bearer ${token}` }
+        credentials: cookieSession ? 'include' : 'same-origin',
+        headers: token === 'cookie' ? {} : { Authorization: `Bearer ${token}` }
       }
     );
     if (!response.ok) throw new Error('Export failed');

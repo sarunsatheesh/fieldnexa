@@ -33,6 +33,7 @@ ISOLATED_COLLECTIONS = {
     "push_tokens",
     "leaves",
     "tasks",
+    "allowance_payments", "job_labour", "inventory_receipts", "warranty_service",
     "lookups"
     , "amc_contracts", "quotations", "user_audit", "inventory_price_history"
 }
@@ -189,7 +190,7 @@ class TenantDatabase:
         self._db = db
 
     def __getattr__(self, name):
-        if name in {'client', 'name'}:
+        if name in {'client', 'name', 'command'}:
             return getattr(self._db, name)
         coll = getattr(self._db, name)
         # Avoid double wrapping if it's already a TenantCollection

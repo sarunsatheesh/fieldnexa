@@ -25,6 +25,7 @@ MOCK_DB_PATH = Path(__file__).resolve().parent.parent / "fieldnexa_mock_db.json"
 
 @dataclass
 class MockWriteResult:
+    matched_count: int = 0
     modified_count: int = 0
     inserted_id: Any = None
     inserted_ids: list[Any] | None = None
@@ -110,7 +111,7 @@ class MockCollection:
             if _matches(doc, query):
                 self.docs[index] = _apply_update(doc, update, query)
                 self.database.save()
-                return MockWriteResult(modified_count=1)
+                return MockWriteResult(modified_count=1, matched_count=1)
 
         if upsert:
             new_doc = _build_upsert_doc(query, update)
@@ -130,7 +131,7 @@ class MockCollection:
         if modified_count > 0:
             self.database.save()
 
-        return MockWriteResult(modified_count=modified_count)
+        return MockWriteResult(modified_count=modified_count, matched_count=modified_count)
 
     async def find_one_and_update(self, query: dict, update: dict, upsert: bool = False, return_document: Any = None, **kwargs):
         for index, doc in enumerate(self.docs):
@@ -265,6 +266,8 @@ def _collection_names():
         "counters",
         "audit_logs",
         "amc_contracts", "quotations", "user_audit", "inventory_price_history", "rate_limits",
+        "allowance_payments", "inventory_receipts", "inventory_serial_locks",
+        "inventory_write_locks", "job_labour", "warranty_service", "reminder_workers",
     ]
 
 

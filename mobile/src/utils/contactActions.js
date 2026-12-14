@@ -18,6 +18,7 @@ export async function callPhone(phoneNumber) {
     return;
   }
   await Linking.openURL(url);
+  return true;
 }
 
 export async function openWhatsApp(phoneNumber, message = '') {

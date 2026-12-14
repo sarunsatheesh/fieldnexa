@@ -1,17 +1,62 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import fieldNexaLogo from '../assets/fieldnexa-logo.png';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowRight, BadgeCheck, CalendarClock, CircleCheck, ClipboardCheck, CloudUpload, LocateFixed, MapPin, NotebookPen, Phone, Search, UserRound, Wrench, X } from 'lucide-react';
 import { publicApi } from '../api';
-import { MdPhone, MdPerson, MdLocationOn, MdBuild, MdDescription, MdCheckCircle, MdSearch, MdCloudUpload } from 'react-icons/md';
+import { serviceProgress } from '../utils/serviceProgress';
+import './PublicComplaintPage.css';
+import DoorstepScene from './DoorstepScene';
 
-export default function PublicComplaintPage() {
-  const navigate = useNavigate();
+const categories = ['Complaint / Repair', 'Camera Offline / No Signal', 'DVR / NVR Recording Issue', 'Mobile App / Remote View', 'Power Supply / Cabling', 'Preventive Maintenance', 'New Installation'];
+const steps = [
+  [<NotebookPen />, 'Register Complaint', 'Share your contact details, location and a description of the issue.'],
+  [<ClipboardCheck />, 'Review Request', 'Our team reviews your request and assigns a technician.'],
+  [<Wrench />, 'Technician Visit', 'A field specialist visits your site to inspect and repair the system.'],
+  [<CircleCheck />, 'Issue Resolved', 'We test the cameras and recording feeds with you after service.'],
+];
+
+function Tracker({ initialId, initialPhone }) {
+  const [id, setId] = useState(initialId);
+  const [phone, setPhone] = useState(initialPhone);
+  const [job, setJob] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function check(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setJob(null);
+    try {
+      const result = await publicApi.track(id.trim().toUpperCase(), phone.trim());
+      setJob(result.data);
+    } catch (err) {
+      setError(err.response?.status === 404 ? 'Check your ticket ID and registered mobile number.' : 'Unable to check the ticket. Please try again later.');
+    } finally { setBusy(false); }
+  }
+  return <form onSubmit={check}>
+    <h2>Track Your Complaint</h2>
+    <p>Enter your ticket ID and registered mobile number to check service progress.</p>
+    <fieldset disabled={busy} onChange={() => { setJob(null); setError(''); }}>
+      <label>Ticket ID<input required value={id} onChange={e => setId(e.target.value)} placeholder="JOB-YYYYMMDD-001" /></label>
+      <label>Registered mobile number<input required type="tel" value={phone} onChange={e => setPhone(e.target.value)} /></label>
+    </fieldset>
+    <button className="desk-primary" disabled={busy}><Search />{busy ? 'Checking...' : 'Check Status'}</button>
+    {error && <p role="alert">{error}</p>}
+    {job && <div className="desk-result" role="status"><b>{job.job_id}</b> · {serviceProgress(job).label}</div>}
+  </form>;
+}
+
+function Registration({ track }) {
+  const [category, setCategory] = useState(categories[0]);
   const [phone, setPhone] = useState('');
-  const [existingCustomer, setExistingCustomer] = useState(null);
+  const [photoFile, setPhotoFile] = useState(null);
+  const [params] = useSearchParams();
+  const [company, setCompany] = useState(params.get('company_code') || params.get('company') || '');
   const [form, setForm] = useState({
     customer_name: '',
     location: '',
     site_type: 'Residence',
-    work_type: 'complaint',
+    map_location: '',
     complaint: '',
     priority: 'medium',
     photo_url: '',
@@ -26,17 +71,15 @@ export default function PublicComplaintPage() {
     const cleanPhone = phoneNumber.trim();
     if (!cleanPhone || cleanPhone.length < 10) return;
     try {
-      const res = await publicApi.lookupCustomer(cleanPhone);
+      const res = await publicApi.lookupCustomer(cleanPhone, company.trim() || undefined);
       if (res.data?.found) {
-        setExistingCustomer(res.data);
+
         setForm((prev) => ({
           ...prev,
           customer_name: res.data.customer_name || prev.customer_name,
           location: res.data.location || prev.location,
           site_type: res.data.site_type || prev.site_type,
         }));
-      } else {
-        setExistingCustomer(null);
       }
     } catch (err) {
       console.error('Lookup failed', err);
@@ -54,14 +97,23 @@ export default function PublicComplaintPage() {
   const handlePhotoUpload = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    setError('');
+    setPhotoFile(null);
+    setForm(prev => ({ ...prev, photo_url: '' }));
+    e.target.value = '';
+    if (!['image/jpeg','image/png'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setError('Choose a JPG or PNG image up to 5 MB.');
+      return;
+    }
     setUploading(true);
     try {
       const res = await publicApi.uploadPhoto(file);
-      if (res.data?.photo_url) {
+      if (!res.data?.photo_url) throw new Error('Upload failed');
+      setPhotoFile(file);
+      if (res.data.photo_url) {
         setForm((prev) => ({ ...prev, photo_url: res.data.photo_url }));
       }
-    } catch (err) {
-      console.error(err);
+    } catch {
       setError('Photo upload failed. You can still submit without photo.');
     } finally {
       setUploading(false);
@@ -79,7 +131,7 @@ export default function PublicComplaintPage() {
       (position) => {
         const { latitude, longitude } = position.coords;
         const locationText = `${latitude.toFixed(6)},${longitude.toFixed(6)}`;
-        setForm((prev) => ({ ...prev, location: locationText }));
+        setForm((prev) => ({ ...prev, location: prev.location.trim() || locationText, map_location: locationText }));
         setLocating(false);
       },
       () => {
@@ -93,7 +145,9 @@ export default function PublicComplaintPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!phone || phone.trim().length < 10) {
+    if (uploading || locating || submitting) return;
+    if (!form.location.trim()) { setError('Please enter the service location.'); return; }
+    if (!/^\d{10}$/.test(phone.trim())) {
       setError('Please enter a valid 10-digit mobile number.');
       return;
     }
@@ -109,257 +163,103 @@ export default function PublicComplaintPage() {
     setSubmitting(true);
     try {
       const payload = {
+        company_code: company.trim() || undefined,
         phone_number: phone.trim(),
         customer_name: form.customer_name.trim(),
         location: form.location.trim(),
         site_type: form.site_type,
-        work_type: form.work_type,
-        complaint: form.complaint.trim(),
+        map_location: form.map_location || null,
+        work_type: category === 'New Installation' ? 'installation' : category === 'Preventive Maintenance' ? 'maintenance' : 'complaint',
+        complaint: categories.slice(1, 5).includes(category) ? category + ': ' + form.complaint.trim() : form.complaint.trim(),
         priority: form.priority,
         photo_url: form.photo_url,
       };
       const res = await publicApi.registerComplaint(payload);
       if (res.data?.success) {
         setCreatedResult(res.data);
-      }
+      } else setError('Could not confirm registration. Check your ticket before retrying.');
     } catch (err) {
-      setError(err.response?.data?.detail || 'Failed to register complaint. Please try again.');
+      setError(typeof err.response?.data?.detail === 'string' ? err.response.data.detail : 'Failed to register complaint. Please try again.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  return (
-    <div className="public-complaint-page">
-      <div className="public-complaint-bg-grid" />
-      <div className="public-complaint-orbit public-complaint-orbit-a" />
-      <div className="public-complaint-orbit public-complaint-orbit-b" />
-
-      <div className="public-complaint-shell">
-        <section className="public-complaint-hero">
-          <img className="public-complaint-logo" src="/src/assets/fieldnexa-logo.png" alt="FieldNexa" />
-          <p className="public-complaint-kicker">Field Service Support</p>
-          <h1>Register your service complaint</h1>
-          <p>Share your issue, attach a photo, and send your exact site location. Our team will create a ticket and follow up.</p>
-          <div className="public-complaint-visual" aria-hidden="true">
-            <div className="public-cube"><span /><span /><span /></div>
-            <div className="public-visual-card public-visual-card-one">Camera offline</div>
-            <div className="public-visual-card public-visual-card-two">Technician assigned</div>
-          </div>
-        </section>
-
-        {createdResult ? (
-          <div className="public-complaint-card public-success-card">
-            <div style={{ color: 'var(--color-success)', fontSize: '3.5rem', marginBottom: 16 }}>
-              <MdCheckCircle />
-            </div>
-            <h2 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: 8 }}>Complaint Registered!</h2>
-            <p style={{ color: 'var(--text-secondary)', marginBottom: 24 }}>
-              Your service ticket has been created. Our team will contact you shortly.
-            </p>
-
-            <div style={{ background: 'var(--bg-secondary)', padding: 20, borderRadius: 12, marginBottom: 24 }}>
-              <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1 }}>
-                Ticket ID
-              </span>
-              <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-primary)', marginTop: 4 }}>
-                {createdResult.job_id}
-              </div>
-              <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: 8 }}>
-                Name: <strong>{createdResult.customer_name}</strong> | Phone: <strong>{createdResult.phone_number}</strong>
-              </div>
-            </div>
-
-            <div className="public-complaint-actions">
-              <button
-                className="btn btn-primary"
-                onClick={() => navigate(`/track/${createdResult.job_id}`)}
-                style={{ padding: '10px 24px' }}
-              >
-                Track Live Ticket Status
-              </button>
-              <button
-                className="btn btn-secondary"
-                onClick={() => {
-                  setCreatedResult(null);
-                  setPhone('');
-                  setForm({
-                    customer_name: '',
-                    location: '',
-                    site_type: 'Residence',
-                    work_type: 'complaint',
-                    complaint: '',
-                    priority: 'medium',
-                    photo_url: '',
-                  });
-                }}
-              >
-                Submit Another Request
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="public-complaint-card">
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 600, marginBottom: 20, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <MdBuild style={{ color: 'var(--color-primary)' }} /> Register Service Complaint
-            </h2>
-
-            {error && <div className="toast toast-error" style={{ marginBottom: 16 }}>{error}</div>}
-
-            <form onSubmit={handleSubmit}>
-              <div className="public-form-stack">
-                {/* Phone Number Input */}
-                <div className="form-group">
-                  <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <MdPhone style={{ color: 'var(--color-primary)' }} /> Mobile Phone Number *
-                  </label>
-                  <div className="public-inline-field">
-                    <input
-                      className="form-input"
-                      type="tel"
-                      placeholder="e.g. 9876543210"
-                      value={phone}
-                      onChange={handlePhoneChange}
-                      required
-                      maxLength={12}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => handlePhoneLookup(phone)}
-                    >
-                      <MdSearch /> Lookup
-                    </button>
-                  </div>
-                  {existingCustomer && (
-                    <div style={{ fontSize: '0.85rem', color: 'var(--color-success)', marginTop: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <MdCheckCircle /> Existing customer found! Details auto-filled below.
-                    </div>
-                  )}
-                </div>
-
-                {/* Customer Name */}
-                <div className="form-group">
-                  <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <MdPerson style={{ color: 'var(--color-primary)' }} /> Your Name *
-                  </label>
-                  <input
-                    className="form-input"
-                    placeholder="Enter your full name"
-                    value={form.customer_name}
-                    onChange={(e) => setForm({ ...form, customer_name: e.target.value })}
-                    required
-                  />
-                </div>
-
-                {/* Location / Address */}
-                <div className="form-group">
-                  <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <MdLocationOn style={{ color: 'var(--color-primary)' }} /> Address / Location *
-                  </label>
-                  <div className="public-location-row">
-                    <input
-                      className="form-input"
-                      placeholder="e.g. MG Road, Kochi or GPS coordinates"
-                      value={form.location}
-                      onChange={(e) => setForm({ ...form, location: e.target.value })}
-                      required
-                    />
-                    <button type="button" className="btn btn-secondary" onClick={useCurrentLocation} disabled={locating}>
-                      <MdLocationOn /> {locating ? 'Getting...' : 'Use Current Location'}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Site Type & Work Type */}
-                <div className="public-form-grid">
-                  <div className="form-group">
-                    <label className="form-label">Site Type</label>
-                    <select
-                      className="form-select"
-                      value={form.site_type}
-                      onChange={(e) => setForm({ ...form, site_type: e.target.value })}
-                    >
-                      <option value="Residence">Residence</option>
-                      <option value="Office">Office</option>
-                      <option value="Commercial">Commercial / Shop</option>
-                      <option value="Industrial">Industrial</option>
-                    </select>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Service Type</label>
-                    <select
-                      className="form-select"
-                      value={form.work_type}
-                      onChange={(e) => setForm({ ...form, work_type: e.target.value })}
-                    >
-                      <option value="complaint">Complaint / Repair</option>
-                      <option value="installation">New Installation</option>
-                      <option value="maintenance">Maintenance Check</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Complaint Description */}
-                <div className="form-group">
-                  <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <MdDescription style={{ color: 'var(--color-primary)' }} /> Complaint Details / Issue Description *
-                  </label>
-                  <textarea
-                    className="form-input"
-                    rows={4}
-                    placeholder="Describe the issue (e.g. CCTV Camera 2 display flickering, no video recorded since morning)..."
-                    value={form.complaint}
-                    onChange={(e) => setForm({ ...form, complaint: e.target.value })}
-                    required
-                  />
-                </div>
-
-                {/* Optional Photo Attachment */}
-                <div className="form-group">
-                  <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <MdCloudUpload style={{ color: 'var(--color-primary)' }} /> Upload Photo of Issue (Optional)
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="form-input"
-                    onChange={handlePhotoUpload}
-                  />
-                  {uploading && <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: 4 }}>Uploading photo...</div>}
-                  {form.photo_url && (
-                    <div style={{ fontSize: '0.85rem', color: 'var(--color-success)', marginTop: 4 }}>
-                      Photo attached successfully
-                    </div>
-                  )}
-                </div>
-
-                {/* Submit Button */}
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitting}
-                  style={{ width: '100%', padding: 12, marginTop: 8, fontSize: '1rem', fontWeight: 600 }}
-                >
-                  {submitting ? 'Submitting Complaint...' : 'Submit Service Complaint'}
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-
-        <div className="public-login-link">
-          <button
-            className="btn btn-secondary btn-sm"
-            onClick={() => navigate('/login')}
-          >
-            Staff / Admin Login
-          </button>
-        </div>
+  const field = key => ({ value: form[key], onChange: e => setForm({ ...form, [key]: e.target.value }) });
+  if (createdResult) return <div className="desk-success" role="status">
+    <CircleCheck size={42} /><h2>Service Request Received</h2>
+    <p>Your ticket <b>{createdResult.job_id}</b> has been registered. Our team will contact you to confirm your visit.</p>
+    <button className="desk-primary" onClick={() => track(createdResult.job_id, phone)}>Track this ticket <ArrowRight /></button>
+    <button type="button" onClick={() => track('', '')}>Register another complaint</button>
+  </div>;
+  return <form onSubmit={handleSubmit}>
+    <h2>Register Service Complaint</h2>
+    <p>Share your contact details and issue below so we can dispatch the right technician.</p>
+    <fieldset disabled={submitting}>
+      <label>Customer Name *<span><UserRound /><input required autoComplete="name" placeholder="Your full name" {...field('customer_name')} /></span></label>
+      <label>Company code<span><input value={company} onChange={e => setCompany(e.target.value)} placeholder="Service provider code" /></span></label>
+      <label>Mobile Number *<span><Phone /><input required type="tel" autoComplete="tel-national" placeholder="9876543210" maxLength={10} value={phone} onChange={handlePhoneChange} /></span></label>
+      <div className="desk-wide">
+        <div className="desk-location"><label htmlFor="site-address">Service Location *</label>
+          <button type="button" disabled={locating} onClick={useCurrentLocation}><LocateFixed />{locating ? 'Locating...' : 'Use Current Location'}</button></div>
+        <span><MapPin /><input id="site-address" required placeholder="Street, landmark and city" {...field('location')} /></span>
+        {form.map_location && <button type="button" onClick={() => setForm({...form, map_location:'', location:form.location === form.map_location ? '' : form.location})}>GPS attached <X /></button>}
       </div>
-    </div>
-  );
+      <label>Complaint Category<select value={category} onChange={e => setCategory(e.target.value)}>{categories.map(c => <option key={c}>{c}</option>)}</select></label>
+      <label>Site Type<select {...field('site_type')}><option>Residence</option><option>Office</option><option>Commercial</option><option>Retail Store</option><option value="Industrial">Warehouse / Industrial</option></select></label>
+      <label className="desk-wide">Issue Description *<textarea required rows={4} placeholder="Describe the issue you are experiencing..." {...field('complaint')} /></label>
+      <div className="desk-wide">Photo Attachment (Optional)
+        {photoFile ? <button className="desk-upload" type="button" onClick={() => { setPhotoFile(null); setForm({...form, photo_url:''}); }}><X /> Remove {photoFile.name}</button> :
+          <label className="desk-upload"><CloudUpload />{uploading ? 'Uploading...' : 'Attach a JPG or PNG up to 5 MB'}<b>Browse</b><input type="file" aria-label="Attach photo" disabled={uploading} accept="image/jpeg,image/png" onChange={handlePhotoUpload} /></label>}
+      </div>
+    </fieldset>
+    {error && <p role="alert">{error}</p>}
+    <button className="desk-primary" disabled={uploading || locating || submitting}><Wrench />{submitting ? 'Submitting...' : 'Request Service'}</button>
+  </form>;
+}
+
+export default function PublicComplaintPage() {
+  const journey = useRef(null);
+  useEffect(() => {
+    if (!window.IntersectionObserver) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('journey-visible');
+        observer.disconnect();
+      }
+    }, { threshold: 0.15 });
+    observer.observe(journey.current);
+    return () => observer.disconnect();
+  }, []);
+  const [ticket, setTicket] = useState(null);
+  const [revision, setRevision] = useState(0);
+  function track(id, phone) {
+    if (!id) setRevision(v => v + 1);
+    setTicket(id || phone ? { id, phone } : null);
+    document.getElementById('service-form')?.scrollIntoView();
+  }
+  return <div className="service-desk">
+    <header><div><Link to="/"><img src={fieldNexaLogo} alt="FieldNexa" /></Link><span>Customer Support Desk</span>
+      <button onClick={() => { setTicket(ticket ? null : { id:'', phone:'' }); document.getElementById('service-form').scrollIntoView(); }}><Search />{ticket ? 'Register Complaint' : 'Track Complaint'}</button>
+    </div></header>
+    <main>
+      <section className="desk-hero"><div>
+        <strong><Wrench /> Intelligent Doorstep Service</strong>
+        <h1>Need a fix? We're here to help.</h1>
+        <p>Tell us what's wrong with your security system. Our service team will take it from there.</p>
+        <div><span><BadgeCheck /> Certified Field Technicians</span><span><CalendarClock /> Prompt Doorstep Dispatch</span></div>
+      </div><DoorstepScene /></section>
+      <section id="service-form">
+        <div hidden={!!ticket}><Registration key={revision} track={track} /></div>
+        {ticket && <><Tracker initialId={ticket.id} initialPhone={ticket.phone} /><button onClick={() => setTicket(null)}>Back to complaint registration</button></>}
+      </section>
+      <section ref={journey} className="desk-steps"><h2>How We Resolve Your Request</h2>
+        <p>Four steps from registration to resolution.</p>
+        <ol>{steps.map(([icon,title,copy],i) => <li key={title}>{icon}<small>Step {i+1}</small><h3>{title}</h3><p>{copy}</p></li>)}</ol>
+      </section>
+    </main>
+    <footer><div>FieldNexa Customer Care · Security Installation &amp; Field Service<Link to="/login">Staff / Admin Login <ArrowRight /></Link></div></footer>
+  </div>;
 }
 
 

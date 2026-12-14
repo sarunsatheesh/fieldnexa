@@ -1,8 +1,31 @@
 import uuid
 from datetime import datetime
 import pytz
+from .timezone import today_ist_str
 
 IST = pytz.timezone("Asia/Kolkata")
+
+
+async def get_sequence_for_today(db) -> int:
+    today = today_ist_str().replace("-", "")
+    today_prefix = f"JOB-{today}"
+    counter = await db.counters.find_one_and_update(
+        {"_id": f"job_{today}"},
+        {"$inc": {"seq": 1}},
+        upsert=True,
+        return_document=True
+    )
+    existing = await db.jobs.find_one({"job_id": {"$regex": f"^{today_prefix}"}}, sort=[("job_id", -1)])
+    if existing and "job_id" in existing:
+        try:
+            last_seq = int(existing["job_id"].split("-")[-1])
+            if counter["seq"] <= last_seq:
+                new_seq = last_seq + 1
+                await db.counters.update_one({"_id": f"job_{today}"}, {"$set": {"seq": new_seq}})
+                return new_seq
+        except Exception:
+            pass
+    return counter["seq"]
 
 
 def generate_job_id(sequence: int) -> str:

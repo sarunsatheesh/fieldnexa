@@ -1,4 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import SecretStr
 from typing import Optional
 
 
@@ -15,6 +16,7 @@ class Settings(BaseSettings):
     CLOUDINARY_CLOUD_NAME: Optional[str] = None
     CLOUDINARY_API_KEY: Optional[str] = None
     CLOUDINARY_API_SECRET: Optional[str] = None
+    GOOGLE_MAPS_ROUTES_API_KEY: SecretStr | None = None
 
     APP_NAME: str = "FieldNexa"
     ENVIRONMENT: str = "development"

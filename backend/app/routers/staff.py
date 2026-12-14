@@ -6,6 +6,7 @@ import calendar
 from ..models.staff import StaffCreate, StaffUpdate, StaffResponse
 from ..auth.utils import require_admin, require_admin_or_manager, require_any, hash_password
 from ..database import get_db
+from ..utils.amounts import decimal_value, money
 from ..utils.id_generator import generate_staff_id, generate_user_id
 from ..utils.timezone import now_ist_str
 from ..utils.cloudinary_helper import upload_image_bytes, read_image_upload
@@ -339,20 +340,20 @@ async def payroll_summary(month: str, _=Depends(require_admin_or_manager)):
                 continue
 
         salary_type = (s.get("salary_type") or "monthly").lower()
-        monthly_salary = float(s.get("monthly_salary", 0) or 0)
-        daily_wage = float(s.get("daily_wage", 0) or 0)
-        allowance = float(s.get("allowance", 0) or 0)
-        deduction = float(s.get("deduction", 0) or 0)
-        overtime_rate = float(s.get("overtime_rate_per_hour", 0) or 0)
+        monthly_salary = decimal_value(s.get("monthly_salary"))
+        daily_wage = decimal_value(s.get("daily_wage"))
+        allowance = decimal_value(s.get("allowance"))
+        deduction = decimal_value(s.get("deduction"))
+        overtime_rate = decimal_value(s.get("overtime_rate_per_hour"))
 
         if salary_type == "daily":
-            base_pay = daily_wage * payable_days
+            base_pay = daily_wage * decimal_value(payable_days)
         else:
-            base_pay = (monthly_salary / days_in_month) * payable_days if days_in_month > 0 else 0
+            base_pay = monthly_salary * decimal_value(payable_days) / days_in_month if days_in_month > 0 else 0
 
-        overtime_pay = overtime_hours * overtime_rate
-        gross_pay = round(base_pay + overtime_pay + allowance, 2)
-        net_pay = round(gross_pay - deduction, 2)
+        overtime_pay = decimal_value(overtime_hours) * overtime_rate
+        gross_pay = money(base_pay + overtime_pay + allowance)
+        net_pay = money(decimal_value(gross_pay) - deduction)
 
         items.append({
             "staff_id": sid,
@@ -364,19 +365,19 @@ async def payroll_summary(month: str, _=Depends(require_admin_or_manager)):
             "unpaid_leave_days": unpaid_leave_days,
             "payable_days": payable_days,
             "month_days": days_in_month,
-            "base_pay": round(base_pay, 2),
+            "base_pay": money(base_pay),
             "overtime_hours": round(overtime_hours, 2),
-            "overtime_pay": round(overtime_pay, 2),
-            "allowance": round(allowance, 2),
-            "deduction": round(deduction, 2),
+            "overtime_pay": money(overtime_pay),
+            "allowance": money(allowance),
+            "deduction": money(deduction),
             "gross_pay": gross_pay,
             "net_pay": net_pay,
         })
 
     totals = {
         "total_staff": len(items),
-        "total_gross_pay": round(sum(i["gross_pay"] for i in items), 2),
-        "total_net_pay": round(sum(i["net_pay"] for i in items), 2),
+        "total_gross_pay": money(sum(decimal_value(i["gross_pay"]) for i in items)),
+        "total_net_pay": money(sum(decimal_value(i["net_pay"]) for i in items)),
     }
 
     return {"month": month, "totals": totals, "items": items}

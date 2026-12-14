@@ -8,7 +8,7 @@ from app.utils.field_crypto import ENC_PREFIX
 
 
 def memory_database():
-    names = ['customers', 'staff', 'quotations', 'amc_contracts', 'user_audit', 'inventory_price_history', 'billing']
+    names = ['customers', 'staff', 'quotations', 'amc_contracts', 'user_audit', 'job_labour', 'inventory_receipts', 'allowance_payments', 'warranty_service', 'inventory_price_history', 'billing']
     raw = SimpleNamespace(data={name: [] for name in names}, save=lambda: None)
     for name in names:
         setattr(raw, name, MockCollection(raw, name))
@@ -18,7 +18,7 @@ def memory_database():
 def test_imported_feature_collections_cannot_read_or_mutate_other_companies():
     async def check():
         raw, db = memory_database()
-        for name in ['quotations', 'amc_contracts', 'user_audit', 'inventory_price_history']:
+        for name in ['quotations', 'amc_contracts', 'user_audit', 'job_labour', 'inventory_receipts', 'allowance_payments', 'warranty_service', 'inventory_price_history']:
             collection = getattr(db, name)
             context = set_company_id('company-a')
             try:
@@ -71,3 +71,14 @@ def test_aggregation_does_not_accept_foreign_company_override():
         finally:
             _current_company_id.reset(context)
     asyncio.run(check())
+
+def test_company_complaint_tracking(client):
+    data = {"company_code": "default", "customer_name": "Test Customer",
+            "phone_number": "9876543210", "complaint": "Service request", "location": "Shop"}
+    result = client.post("/public/complaints", json=data)
+    assert result.status_code == 200, result.text
+    path = "/public/track/" + result.json()["job_id"]
+    assert client.post(path, json={"phone_number": "9876543211"}).status_code == 404
+    tracked = client.post(path, json={"phone_number": data["phone_number"]})
+    assert tracked.status_code == 200
+    assert "customer_name" not in tracked.json()

@@ -1,5 +1,9 @@
 from fastapi import APIRouter, HTTPException, Depends, Request
 import os
+from ..utils.rate_limit import enforce_rate_limit
+from ..auth.utils import csrf_for
+from fastapi.responses import JSONResponse
+from fastapi.encoders import jsonable_encoder
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from ..config import settings
@@ -242,6 +246,8 @@ async def register_company(data: CompanyCreate):
 @limiter.limit("5/minute")
 async def login(request: Request, data: LoginRequest):
     db = get_db()
+    if settings.ENVIRONMENT != "test":
+        await enforce_rate_limit(db, request, "login-account", 10, 900, data.username.strip().casefold(), per_ip=False)
     user = await db.users.find_one({"username": data.username})
     if not user or not verify_password(data.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid username or password")
@@ -273,6 +279,11 @@ async def login(request: Request, data: LoginRequest):
     await _auto_check_in(db, user)
     token = create_access_token({"sub": data.username, "token_version": user.get('token_version', 0)})
     user_payload = await _user_response(db, user)
+    if request.headers.get("X-Web-Session") == "cookie" and data.platform == "web":
+        response = JSONResponse(jsonable_encoder({"user": user_payload, "csrf": csrf_for(token)}))
+        response.set_cookie("fieldnexa_session", token, httponly=True, secure=True, samesite="lax",
+                            max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60)
+        return response
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -290,4 +301,8 @@ async def get_me(current_user: dict = Depends(get_current_user)):
 async def logout(current_user: dict = Depends(get_current_user)):
     db = get_db()
     await _auto_check_out(db, current_user)
-    return {"message": "Logged out"}
+    if not current_user.get("is_impersonating"):
+        await db.users.update_one({"user_id": current_user["user_id"]}, {"$inc": {"token_version": 1}})
+    response = JSONResponse({"message": "Logged out"})
+    response.delete_cookie("fieldnexa_session")
+    return response

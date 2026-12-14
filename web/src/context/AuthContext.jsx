@@ -52,7 +52,10 @@ export function AuthProvider({ children }) {
 
   const login = async (username, password) => {
     const res = await authApi.login({ username, password, platform: 'web' });
-    const { access_token, user: userData } = res.data;
+    const { user: userData, csrf } = res.data;
+    const access_token = csrf ? 'cookie' : res.data.access_token;
+    if (csrf) localStorage.setItem('session-csrf', csrf);
+    else localStorage.removeItem('session-csrf');
     localStorage.setItem('token', access_token);
     localStorage.setItem('user', JSON.stringify(userData));
     setToken(access_token);
@@ -89,6 +92,7 @@ export function AuthProvider({ children }) {
     } catch {
       // Clear the browser session even if the server-side checkout fails.
     }
+    localStorage.removeItem('session-csrf');
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     setToken(null);

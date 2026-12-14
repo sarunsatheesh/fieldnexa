@@ -1,15 +1,17 @@
 from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File
 from typing import List, Optional
 import secrets
-from ..models.job import JobAcceptRequest, JobCreate, JobRejectRequest, JobUpdate, JobResponse
+import logging
+from pymongo.errors import OperationFailure
+from ..models.job import JobAcceptRequest, JobCreate, JobRejectRequest, JobUpdate, JobResponse, SiteMaterials, SiteMaterialsUpdate
 from ..auth.utils import require_admin, require_admin_or_manager, require_any, get_current_user
-from ..database import get_db
-from ..utils.id_generator import generate_job_id, make_customer_key, generate_customer_id
+from ..database import get_db, get_db_mode
+from ..utils.id_generator import generate_job_id, make_customer_key, generate_customer_id, get_sequence_for_today
 from ..utils.timezone import now_ist_str, today_ist_str
 from ..utils.cloudinary_helper import upload_image_bytes, read_image_upload
 from ..utils.notifications import notify_roles, notify_users
 from ..utils.job_access import is_assigned_to_job, technician_job_filter
-from ..utils.amc import complete_visit, sync_bill, summary, site_key
+from ..utils.amc import complete_visit, sync_bill, summary, same_amc_site
 
 router = APIRouter(prefix="/jobs", tags=["Jobs"])
 
@@ -20,7 +22,7 @@ async def annotate_amc(db, jobs):
     for job in jobs:
         job['amc_coverage'] = next((summary(c) for c in contracts
             if c['customer_id'] == job.get('customer_id')
-            and site_key(c.get('location')) == site_key(job.get('location'))
+            and same_amc_site(c, job)
             and summary(c)['status'] == 'active'), None)
 
 
@@ -29,6 +31,11 @@ def _format_job(j: dict, staff_name: str = None) -> dict:
         "job_id": j["job_id"],
         "amc_coverage": j.get("amc_coverage"),
         "customer_id": j.get("customer_id", ""),
+        "branch_id": j.get("branch_id"),
+        "branch_name": j.get("branch_name"),
+        "site_materials": j.get("site_materials"),
+        "latest_customer_call": j.get("latest_customer_call"),
+        "customer_callback": j.get("customer_callback"),
         "customer_name": j.get("customer_name", ""),
         "customer_nickname": j.get("customer_nickname") or None,
         "phone_number": j.get("phone_number", ""),
@@ -36,6 +43,7 @@ def _format_job(j: dict, staff_name: str = None) -> dict:
         "map_location": j.get("map_location"),
         "site_type": j.get("site_type"),
         "work_type": j.get("work_type", "complaint"),
+        "is_small_job": j.get("is_small_job") is True,
         "complaint": j.get("complaint"),
         "priority": j.get("priority", "medium"),
         "scheduled_date": j.get("scheduled_date"),
@@ -66,41 +74,20 @@ def _format_job(j: dict, staff_name: str = None) -> dict:
     }
 
 
-async def get_sequence_for_today(db) -> int:
-    today = today_ist_str().replace("-", "")
-    today_prefix = f"JOB-{today}"
-    counter = await db.counters.find_one_and_update(
-        {"_id": f"job_{today}"},
-        {"$inc": {"seq": 1}},
-        upsert=True,
-        return_document=True
-    )
-    existing = await db.jobs.find_one({"job_id": {"$regex": f"^{today_prefix}"}}, sort=[("job_id", -1)])
-    if existing and "job_id" in existing:
-        try:
-            last_seq = int(existing["job_id"].split("-")[-1])
-            if counter["seq"] <= last_seq:
-                new_seq = last_seq + 1
-                await db.counters.update_one({"_id": f"job_{today}"}, {"$set": {"seq": new_seq}})
-                return new_seq
-        except Exception:
-            pass
-    return counter["seq"]
-
-
 @router.get("/", response_model=List[JobResponse])
 async def list_jobs(
     status: Optional[str] = Query(None),
     priority: Optional[str] = Query(None),
     work_type: Optional[str] = Query(None),
+    small_jobs_only: bool = False,
     assigned_staff_id: Optional[str] = Query(None),
     site_type: Optional[str] = Query(None),
     is_public_submission: Optional[bool] = Query(None),
     date_from: Optional[str] = Query(None),
     date_to: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
-    skip: int = 0,
-    limit: int = 200,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=1000),
     current_user: dict = Depends(get_current_user)
 ):
     db = get_db()
@@ -132,6 +119,8 @@ async def list_jobs(
         query["priority"] = priority
     if work_type:
         query["work_type"] = work_type
+    if small_jobs_only:
+        query["is_small_job"] = True
     if is_public_submission is True:
         query["$or"] = [{"is_public_submission": True}, {"work_type": "complaint"}]
     if assigned_staff_id == "__unassigned":
@@ -181,9 +170,25 @@ async def create_job(data: JobCreate, current_user: dict = Depends(require_admin
 
     # Dedup customer
     customer_key = make_customer_key(data.phone_number, data.customer_name)
-    customer = await db.customers.find_one({"customer_key": customer_key})
+    customer = await db.customers.find_one({"customer_id": data.customer_id} if data.customer_id else {"customer_key": customer_key})
+    if data.customer_id and not customer:
+        raise HTTPException(404, "Customer not found")
+    branches = (customer or {}).get("branches") or []
+    branch = next((row for row in branches if row["branch_id"] == data.branch_id), None)
+    if (branches or data.branch_id) and not branch:
+        raise HTTPException(400, "Select a service branch belonging to this customer")
 
-    if customer:
+    if branch:
+        customer_id = customer["customer_id"]
+        customer_key = customer["customer_key"]
+        nickname = customer.get("nickname") or ""
+        data.customer_name = customer["customer_name"]
+        data.phone_number = customer["phone_number"]
+        location, map_location, site_type = branch["location"], branch.get("map_location"), branch.get("site_type")
+        await db.customers.update_one({"customer_id": customer_id},
+                                      {"$set": {"latest_request_date": today_ist_str()}, "$inc": {"total_jobs": 1}})
+    elif customer:
+        customer_key = customer["customer_key"]
         customer_id = customer["customer_id"]
         nickname = data.customer_nickname.strip() if data.customer_nickname is not None else (customer.get("nickname") or "")
         location = data.location or customer.get("location")
@@ -248,6 +253,8 @@ async def create_job(data: JobCreate, current_user: dict = Depends(require_admin
     job_doc = {
         "job_id": job_id,
         "customer_id": customer_id,
+        "branch_id": branch["branch_id"] if branch else None,
+        "branch_name": branch["name"] if branch else None,
         "customer_name": data.customer_name,
         "customer_nickname": nickname,
         "phone_number": data.phone_number,
@@ -255,6 +262,7 @@ async def create_job(data: JobCreate, current_user: dict = Depends(require_admin
         "map_location": map_location,
         "site_type": site_type,
         "work_type": data.work_type,
+        "is_small_job": data.is_small_job,
         "complaint": data.complaint,
         "priority": data.priority,
         "scheduled_date": data.scheduled_date,
@@ -273,7 +281,8 @@ async def create_job(data: JobCreate, current_user: dict = Depends(require_admin
     }
     await db.jobs.insert_one(job_doc)
     title = "New Job Created"
-    msg = f"{job_id} - {data.customer_name} ({data.work_type})"
+    site_label = f" - {branch['name']}" if branch else ""
+    msg = f"{job_id} - {data.customer_name}{site_label} ({data.work_type})"
     await notify_roles(db, ["admin"], title, msg, {"job_id": job_id, "type": "job_created"})
     # Notify all assigned technicians
     all_staff_ids = [data.assigned_staff_id] if data.assigned_staff_id else []
@@ -321,6 +330,7 @@ async def get_customer_history(job_id: str, current_user: dict = Depends(get_cur
 
         history.append({
             "job_id": related_job_id,
+            "branch_name": customer_job.get("branch_name"),
             "date": customer_job.get("service_request_date") or customer_job.get("scheduled_date"),
             "work_type": customer_job.get("work_type"),
             "complaint": customer_job.get("complaint"),
@@ -364,6 +374,31 @@ async def get_customer_history(job_id: str, current_user: dict = Depends(get_cur
     }
 
 
+@router.put("/{job_id}/site-materials", response_model=SiteMaterials)
+async def save_site_materials(job_id: str, data: SiteMaterialsUpdate, user=Depends(require_any)):
+    db = get_db()
+    job = await db.jobs.find_one({"job_id": job_id})
+    if not job:
+        raise HTTPException(404, "Job not found")
+    technician = user["role"] == "technician"
+    if technician and not is_assigned_to_job(job, user.get("staff_id")):
+        raise HTTPException(403, "Not assigned to this job")
+    if job.get("status") == "cancelled":
+        raise HTTPException(409, "Cannot edit materials for a cancelled job")
+    revision = (job.get("site_materials") or {}).get("revision")
+    if data.revision != (revision or 0):
+        raise HTTPException(409, "Materials list changed. Reload the job before saving.")
+    sheet = {"items": [item.model_dump() for item in data.items], "revision": data.revision + 1,
+             "updated_at": now_ist_str(), "updated_by": user.get("full_name") or user.get("username") or "Staff"}
+    query = {"job_id": job_id, "status": {"$ne": "cancelled"}, "site_materials.revision": revision}
+    if technician:
+        query.update(technician_job_filter(user.get("staff_id")))
+    result = await db.jobs.update_one(query, {"$set": {"site_materials": sheet}})
+    if not result.matched_count:
+        raise HTTPException(409, "Job or materials list changed. Reload before saving.")
+    return sheet
+
+
 @router.get("/{job_id}", response_model=JobResponse)
 async def get_job(job_id: str, current_user: dict = Depends(get_current_user)):
     db = get_db()
@@ -379,6 +414,8 @@ async def get_job(job_id: str, current_user: dict = Depends(get_current_user)):
     usage = await usage_cursor.to_list(None)
     for u in usage:
         u["_id"] = str(u["_id"])
+        if current_user["role"] != "admin":
+            u.pop("unit_purchase_cost", None)
 
     await annotate_amc(db, [job])
     formatted = _format_job(job)
@@ -436,6 +473,8 @@ async def update_job(job_id: str, data: JobUpdate, current_user: dict = Depends(
             update_data["additional_staff_names"] = names
 
     if update_data.get("status") == "complete":
+        if job.get('status') != 'complete':
+            update_data['report_completed_at'] = now_ist_str()
         job = await complete_visit(db, {**job, **update_data})
         await sync_bill(db, job)
     result = await db.jobs.find_one_and_update(
@@ -504,12 +543,14 @@ async def accept_customer_request(job_id: str, data: JobAcceptRequest, _=Depends
 
     title = "Customer Request Accepted"
     msg = f"{job_id} - {job.get('customer_name', '')} assigned to {update_data['assigned_staff_name']}"
-    await notify_roles(db, ["admin", "manager"], title, msg, {"job_id": job_id, "type": "customer_request_accepted"})
-    all_staff_ids = [data.assigned_staff_id] + additional_staff_ids
-    for sid in all_staff_ids:
-        tech_user = await db.users.find_one({"staff_id": sid, "role": "technician", "status": "active"})
-        if tech_user and tech_user.get("user_id"):
-            await notify_users(db, [tech_user["user_id"]], "New Job Assigned", msg, {"job_id": job_id, "type": "job_assigned"})
+    try:
+        await notify_roles(db, ["admin", "manager"], title, msg, {"job_id": job_id, "type": "customer_request_accepted"})
+        for sid in [data.assigned_staff_id] + additional_staff_ids:
+            tech_user = await db.users.find_one({"staff_id": sid, "role": "technician", "status": "active"})
+            if tech_user and tech_user.get("user_id"):
+                await notify_users(db, [tech_user["user_id"]], "New Job Assigned", msg, {"job_id": job_id, "type": "job_assigned"})
+    except Exception:
+        logging.getLogger(__name__).exception("Notification failed after accepting job %s", job_id)
 
     return _format_job(result)
 
@@ -549,15 +590,28 @@ async def reject_customer_request(job_id: str, data: JobRejectRequest, _=Depends
 
 @router.delete("/{job_id}")
 async def delete_job(job_id: str, _=Depends(require_admin_or_manager)):
+    if get_db_mode() != "mongo":
+        raise HTTPException(503, "Job deletion requires transactional MongoDB")
     db = get_db()
-    job = await db.jobs.find_one({"job_id": job_id})
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
+    query = {"job_id": job_id}
 
-    await db.jobs.delete_one({"job_id": job_id})
-    await db.daily_updates.delete_many({"job_id": job_id})
-    await db.job_inventory_usage.delete_many({"job_id": job_id})
-    await db.notifications.delete_many({"job_id": job_id})
+    async def delete(session):
+        result = await db.jobs.delete_one(query, session=session)
+        if not result.deleted_count:
+            raise HTTPException(404, "Job not found")
+        if await db.job_inventory_usage.find_one(query, session=session) or await db.billing.find_one(query, session=session):
+            raise HTTPException(409, "Jobs with issued stock or billing records cannot be deleted")
+        await db.daily_updates.delete_many(query, session=session)
+        await db.notifications.delete_many(query, session=session)
+        await db.job_labour.delete_many(query, session=session)
+
+    try:
+        async with await db.client.start_session() as session:
+            await session.with_transaction(delete)
+    except OperationFailure as exc:
+        if exc.code == 20:
+            raise HTTPException(503, "Job deletion requires a MongoDB replica set or sharded cluster") from exc
+        raise
     return {"message": "Job deleted", "job_id": job_id}
 
 

@@ -1,3 +1,7 @@
+import hmac
+from fastapi import Request
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
 import bcrypt
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -10,14 +14,25 @@ from ..database import get_db
 
 from ..tenant import set_company_id
 
-bearer_scheme = HTTPBearer()
+bearer_scheme = HTTPBearer(auto_error=False)
+hasher = PasswordHasher()
+
+
+def csrf_for(token):
+    return hmac.digest(settings.SECRET_KEY.encode(), b"csrf:" + token.encode(), "sha256").hex()
+
 
 def hash_password(password: str) -> str:
-    salt = bcrypt.gensalt()
-    return bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
+    return hasher.hash(password)
+
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return bcrypt.checkpw(plain.encode('utf-8'), hashed.encode('utf-8'))
+    try:
+        if hashed.startswith("$2"):
+            return bcrypt.checkpw(plain.encode(), hashed.encode())
+        return hasher.verify(hashed, plain)
+    except (InvalidHashError, VerificationError, ValueError):
+        return False
 
 
 def create_access_token(data: dict, expires_delta=None) -> str:
@@ -50,8 +65,15 @@ def decode_token(token: str) -> dict:
 
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+    request: Request = None,
 ):
-    payload = decode_token(credentials.credentials)
+    token = credentials.credentials if credentials else request.cookies.get("fieldnexa_session")
+    if not token:
+        raise HTTPException(401, "Sign in required")
+    if not credentials and request.method not in ("GET", "HEAD", "OPTIONS"):
+        if not hmac.compare_digest(request.headers.get("X-CSRF-Token", ""), csrf_for(token)):
+            raise HTTPException(403, "Invalid session verification")
+    payload = decode_token(token)
     if payload.get('token_use') not in (None, 'access'):
         raise HTTPException(status_code=401, detail='Invalid access token')
     username = payload.get("sub")

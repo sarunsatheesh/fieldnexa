@@ -46,6 +46,7 @@ class DailyUpdateCreate(BaseModel):
 
 
 class DailyUpdateResponse(BaseModel):
+    customer_call: Optional[dict] = None
     update_id: str
     update_time: str
     job_id: str

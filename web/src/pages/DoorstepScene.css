@@ -1,0 +1,46 @@
+.visit-light {fill:#16b981}
+.visit-arm {transform-origin:406px 168px}
+.visit-tool {transform-origin:379px 163px}
+.visit-check {transform-origin:357px 93px}
+.visit-leaves {transform-origin:0 -40px}
+@media (prefers-reduced-motion:no-preference) {
+  .visit-van {animation:visit-arrive 2.1s cubic-bezier(.24,.68,.26,1) both}
+  .visit-pin {animation:visit-hover 4s ease-in-out infinite}
+  .visit-leaves {animation:visit-breeze 5s ease-in-out infinite alternate}
+  .doorstep-scene > g:nth-of-type(2) .visit-leaves {animation-delay:-3s}
+  .visit-arm {animation:visit-repair 9s ease-in-out infinite}
+  .visit-tool {animation:visit-turn 9s ease-in-out infinite}
+  .visit-light {animation:visit-color 9s ease-in-out infinite, visit-pulse 1.5s ease-in-out infinite}
+  .visit-check {animation:visit-confirm 9s ease-in-out infinite}
+  .service-desk #service-form {animation:visit-rise .65s ease-out both}
+  .journey-visible li {animation:visit-rise .58s ease-out both}
+  .journey-visible li:nth-child(2) {animation-delay:.18s}
+  .journey-visible li:nth-child(3) {animation-delay:.36s}
+  .journey-visible li:nth-child(4) {animation-delay:.54s}
+}
+@keyframes visit-arrive {
+  from {opacity:0;transform:translate(84px,-28px)}
+  28% {opacity:1}
+  88% {transform:translate(-2px,1px)}
+  to {opacity:1;transform:translate(0,0)}
+}
+@keyframes visit-hover {50% {transform:translateY(-7px)}}
+@keyframes visit-breeze {from {transform:rotate(-2deg)} to {transform:rotate(3deg)}}
+@keyframes visit-repair {
+  0%,18%,71%,100% {transform:rotate(-23deg)}
+  26%,39%,52%,64% {transform:rotate(0)}
+  32%,45%,58% {transform:rotate(-5deg)}
+}
+@keyframes visit-turn {
+  0%,24%,65%,100% {transform:rotate(0)}
+  32%,45%,58% {transform:rotate(10deg)}
+  38%,51%,63% {transform:rotate(-6deg)}
+}
+@keyframes visit-color {0%,60%,100% {fill:#ff9900} 65%,95% {fill:#16b981}}
+@keyframes visit-pulse {50% {opacity:.55}}
+@keyframes visit-confirm {
+  0%,63%,98%,100% {opacity:0;transform:translateY(8px) scale(.65)}
+  70% {opacity:1;transform:scale(1.08)}
+  74%,93% {opacity:1;transform:scale(1)}
+}
+@keyframes visit-rise {from {opacity:0;transform:translateY(14px)} to {opacity:1;transform:translateY(0)}}

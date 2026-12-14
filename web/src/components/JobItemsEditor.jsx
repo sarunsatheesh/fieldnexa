@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { MdAdd, MdClose, MdDelete, MdEdit } from 'react-icons/md';
 import { inventoryApi, jobsApi } from '../api';
 import { useAuth } from '../context/useAuth';
@@ -8,9 +9,9 @@ import { groupJobItems } from '../utils/groupJobItems';
 const money = value => Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const serialNumbers = stock => [...new Set([...(stock?.serial_numbers || []), ...(stock?.serial_number || '').split(',')].map(value => String(value).trim()).filter(Boolean))];
 
-export default function JobItemsEditor({ job, onSaved }) {
+export default function JobItemsEditor({ job, onSaved, invoice = false, locked = false }) {
   const { user } = useAuth();
-  const canEdit = ['admin', 'manager'].includes(user?.role);
+  const canEdit = !locked && ['admin', 'manager'].includes(user?.role);
   const dialog = useRef(null);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -18,6 +19,8 @@ export default function JobItemsEditor({ job, onSaved }) {
   const [error, setError] = useState('');
   const [version, setVersion] = useState('');
   const [items, setItems] = useState([]);
+  const [originalItems, setOriginalItems] = useState([]);
+  const [returnReason, setReturnReason] = useState('');
   const [catalogue, setCatalogue] = useState([]);
   const [selected, setSelected] = useState('');
   const [selectedBarcode, setSelectedBarcode] = useState('');
@@ -27,6 +30,9 @@ export default function JobItemsEditor({ job, onSaved }) {
   const displayed = open ? items : (job.inventory_used || []);
   const editGroups = groupJobItems(items);
   const productGroups = groupJobItems(job.inventory_used || []);
+  const returnsStock = originalItems.some(item =>
+    items.reduce((total, row) => total + (row.barcode === item.barcode ? Number(row.quantity_used || 0) : 0), 0) <
+    originalItems.reduce((total, row) => total + (row.barcode === item.barcode ? Number(row.quantity_used || 0) : 0), 0));
 
   useEffect(() => {
     if (open) dialog.current?.showModal();
@@ -39,10 +45,12 @@ export default function JobItemsEditor({ job, onSaved }) {
     setSelected('');
     setSelectedBarcode('');
     setSelectedSerials([]);
+    setReturnReason('');
     try {
-      const [used, stock] = await Promise.all([jobsApi.items(job.job_id), inventoryApi.list()]);
+      const [used, stock] = await Promise.all([jobsApi.items(job.job_id), inventoryApi.list({ available_only: true })]);
       setVersion(used.data.version);
       setCatalogue(stock.data);
+      setOriginalItems(used.data.items);
       setItems(used.data.items.map(row => ({ ...row, usage_id: row._id, key: row._id,
         unit_selling_price: row.unit_selling_price ?? stock.data.find(item => item.barcode === row.barcode)?.selling_price ?? 0,
       })));
@@ -77,10 +85,11 @@ export default function JobItemsEditor({ job, onSaved }) {
 
   const save = async event => {
     event.preventDefault();
+    event.stopPropagation();
     setSaving(true);
     setError('');
     try {
-      await jobsApi.editItems(job.job_id, { version, items: items.map(row => ({
+      await jobsApi.editItems(job.job_id, { version, return_reason: returnsStock ? returnReason : null, items: items.map(row => ({
         usage_id: row.usage_id, barcode: row.barcode, quantity_used: Number(row.quantity_used),
         unit_selling_price: Number(row.unit_selling_price), serial_number: row.serial_number || null,
         warranty_years: row.warranty_years === null || row.warranty_years === '' ? null : Number(row.warranty_years),
@@ -99,13 +108,13 @@ export default function JobItemsEditor({ job, onSaved }) {
 
   const total = displayed.reduce((sum, row) => sum + Number(row.quantity_used || 0) * Number(row.unit_selling_price || 0), 0);
   return (
-    <section className="job-detail-panel job-items-section">
+    <div className={invoice ? undefined : 'job-detail-panel job-items-section'}>
       <div className="job-items-heading">
-        <h3 className="job-detail-section-title">Products Used</h3>
-        {canEdit && <button className="btn btn-secondary btn-sm" onClick={startEditing}><MdEdit /> Edit Items</button>}
+        {!invoice && <h3 className="job-detail-section-title">Products Used</h3>}
+        {canEdit && <button type="button" className="btn btn-secondary btn-sm" onClick={startEditing}>{invoice ? <MdAdd /> : <MdEdit />} {invoice ? 'Add / Edit Items' : 'Edit Items'}</button>}
       </div>
       {!open && error && <p role="alert" className="job-items-error">{error}</p>}
-      <div className="table-wrapper">
+      {!invoice && <div className="table-wrapper">
         <table className="table">
           <thead><tr><th>Product</th><th>Serial Number</th><th>Quantity</th><th>Unit Price</th><th>Amount</th></tr></thead>
           <tbody>{productGroups.map((row, index) => <tr key={row._id || index}>
@@ -114,8 +123,8 @@ export default function JobItemsEditor({ job, onSaved }) {
             <td>Rs {money(row.quantity_used * row.unit_selling_price)}</td>
           </tr>)}{!job.inventory_used?.length && <tr><td colSpan={5}>No products recorded</td></tr>}</tbody>
         </table>
-      </div>
-      {open && <dialog ref={dialog} className="job-items-dialog" aria-labelledby="job-items-title"
+      </div>}
+      {open && createPortal(<dialog ref={dialog} className="job-items-dialog" aria-labelledby="job-items-title"
         onCancel={event => { if (saving) event.preventDefault(); else setOpen(false); }}>
         <form onSubmit={save}>
           <div className="modal-header"><h3 id="job-items-title">Edit Job Items</h3>
@@ -157,12 +166,13 @@ export default function JobItemsEditor({ job, onSaved }) {
                 </tr>)}{!items.length && <tr><td colSpan={7}>No products recorded</td></tr>}</tbody>
               </table></div>
               <div className="job-items-total">Material Total: Rs {money(total)}</div>
+              {returnsStock && <label>Reason for returning stock<input className="form-input" required maxLength={500} value={returnReason} onChange={event => setReturnReason(event.target.value)} /></label>}
             </fieldset>}
           </div>
           <div className="modal-footer"><button type="button" className="btn btn-secondary" disabled={saving} onClick={() => setOpen(false)}>Cancel</button>
             <button className="btn btn-primary" disabled={loading || saving || !version}>{saving ? 'Saving...' : 'Save Items'}</button></div>
         </form>
-      </dialog>}
-    </section>
+      </dialog>, document.body)}
+    </div>
   );
 }

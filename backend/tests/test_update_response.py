@@ -15,7 +15,7 @@ def test_work_updates_without_doubts_return_valid_response(monkeypatch, event, s
         jobs=SimpleNamespace(find_one=AsyncMock(return_value={'job_id': 'TEST', 'assigned_staff_id': 'TECH'}), update_one=AsyncMock()),
         staff=SimpleNamespace(find_one=AsyncMock(return_value={'name': 'Test Technician'})),
         job_inventory_usage=SimpleNamespace(find=lambda query: SimpleNamespace(to_list=AsyncMock(return_value=[]))),
-        daily_updates=SimpleNamespace(insert_one=AsyncMock()),
+        daily_updates=SimpleNamespace(find_one=AsyncMock(return_value=None), insert_one=AsyncMock()),
     )
     monkeypatch.setattr(updates, 'get_db', lambda: db)
     monkeypatch.setattr(updates, 'notify_roles', AsyncMock())
